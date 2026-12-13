@@ -83,7 +83,7 @@ var ScoopFinder = (function () {
       return [`https://i.imgur.com/${match[1]}${match[2]}`];
     }
 
-    if (host === "upload.wikimedia.org" &&
+    if (/^(upload|thumb)\.wikimedia\.org$/.test(host) &&
         (match = path.match(/^(\/.+)\/thumb(\/\w\/\w\w\/[^/]+)\/[^/]+$/)) && !/\.svg$/i.test(match[2])) {
       return [`https://upload.wikimedia.org${match[1]}${match[2]}`];
     }
@@ -147,7 +147,8 @@ var ScoopFinder = (function () {
     // A thumbnail that links straight to an image file: the file is the full-size one.
     const link = element.closest("a[href]");
     const linked = link && parse(link.href);
-    if (linked && IMAGE_FILE.test(linked.pathname)) add(linked.href);
+    // (Wikipedia's /wiki/File:Name.jpg only looks like one; it's a page about the picture.)
+    if (linked && IMAGE_FILE.test(linked.pathname) && !linked.pathname.includes("/File:")) add(linked.href);
 
     if (isImage) {
       const width = element.getBoundingClientRect().width;

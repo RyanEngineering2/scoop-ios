@@ -36,6 +36,8 @@ window.checks = (async () => {
   check("Imgur original left alone", best("https://i.imgur.com/AbCdEfG.jpg"), null);
   check("Wikimedia", best("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Name_x.jpg/330px-Name_x.jpg"),
     "https://upload.wikimedia.org/wikipedia/commons/a/a9/Name_x.jpg");
+  check("Wikimedia, thumbnail server", best("https://thumb.wikimedia.org/wikipedia/commons/thumb/2/27/T_2023.jpg/500px-T_2023.jpg?utm_source=en"),
+    "https://upload.wikimedia.org/wikipedia/commons/2/27/T_2023.jpg");
   check("Wikimedia drawing left alone", best("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Map.svg/330px-Map.svg.png"), null);
   check("WordPress", best("https://blog.example/wp-content/uploads/2026/01/cat-1024x768.jpg"),
     "https://blog.example/wp-content/uploads/2026/01/cat.jpg");

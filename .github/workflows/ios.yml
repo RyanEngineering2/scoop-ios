@@ -116,11 +116,19 @@ jobs:
             | grep -E "Test Case|error:|warning: .*\.swift|\*\* |XCTAssert|failed"
         shell: bash -o pipefail {0}
 
+      # The proof that full-size files arrived, whatever the screens said.
+      - name: List what is in Photos
+        if: always()
+        run: |
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM" -type f -newer project.yml \
+            -exec sips -g pixelWidth -g pixelHeight -g format {} + | paste - - - - || true
+
       - name: Collect screenshots
         if: always()
         run: |
           mkdir -p out/shots
           xcrun xcresulttool export attachments --path out/Scoop.xcresult --output-path out/shots || true
+          find out/shots -type f ! -name "*.png" ! -name manifest.json -size -2000k -name "*Debug*" -delete
 
       - uses: actions/upload-artifact@v7
         if: always()
