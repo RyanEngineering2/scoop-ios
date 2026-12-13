@@ -136,9 +136,11 @@ final class ScoopUITests: XCTestCase {
         save.tap()
         allowPhotos()
         snapshot("saving")
+        // "Save 4…" becomes "Saving 1 of 4…", then "Saved"; the sheet closes itself if all went well.
+        let button = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sav'")).firstMatch
         let deadline = Date().addingTimeInterval(120)
-        while save.exists, Date() < deadline { sleep(1) }
-        let finished = !save.exists
+        while button.exists, Date() < deadline { sleep(1) }
+        let finished = !button.exists
         snapshot("after saving")
         XCTAssertTrue(finished, "The sheet didn't finish and close")
     }
@@ -163,7 +165,7 @@ final class ScoopUITests: XCTestCase {
     private func dismissPopUps() {
         for name in ["Continue", "Not Now", "Close", "close", "Dismiss"] {
             let button = safari.buttons[name].firstMatch
-            guard button.exists else { continue }
+            guard button.exists, button.isHittable else { continue }
             button.tap()
             sleep(2)
         }
