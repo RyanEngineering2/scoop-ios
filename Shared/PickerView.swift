@@ -29,6 +29,8 @@ struct PickerView: View {
                     }
                 }
         }
+        // Share extensions don't pick up the app's accent colour by themselves.
+        .tint(.scoop)
         .task(id: model.phase) {
             // Nothing left to look at: close by itself.
             guard isFinished, model.failedCount == 0 else { return }
@@ -100,7 +102,9 @@ struct PickerView: View {
                 saveLabel.frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.isSaving || model.chosen.isEmpty || (isFinished && model.failedCount == 0))
+            // Not disabled while saving or done: that would make the progress text too faint to read.
+            // save() ignores taps then.
+            .disabled(model.chosen.isEmpty)
             .accessibilityIdentifier("save")
         }
         .multilineTextAlignment(.center)
@@ -112,7 +116,7 @@ struct PickerView: View {
         switch model.phase {
         case .saving(let done, let total):
             HStack(spacing: 10) {
-                ProgressView()
+                ProgressView().tint(.white)
                 Text("Saving \(min(done + 1, total)) of \(total)")
             }
         case .finished(let saved) where model.failedCount == 0:
@@ -131,6 +135,10 @@ struct PickerView: View {
         let count = model.failedCount
         return "\(count) \(count == 1 ? "picture wasn't" : "pictures weren't") saved. \(reason)"
     }
+}
+
+private extension Color {
+    static let scoop = Color("AccentColor")
 }
 
 private struct PictureTile: View {
@@ -178,7 +186,7 @@ private struct PictureTile: View {
         case .failed:
             symbol("exclamationmark.circle.fill", .red)
         case nil:
-            symbol(isSelected ? "checkmark.circle.fill" : "circle", isSelected ? .accentColor : .black.opacity(0.35))
+            symbol(isSelected ? "checkmark.circle.fill" : "circle", isSelected ? .scoop : .black.opacity(0.35))
         }
     }
 

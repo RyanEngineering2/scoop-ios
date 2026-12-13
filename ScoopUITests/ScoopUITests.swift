@@ -154,8 +154,10 @@ final class ScoopUITests: XCTestCase {
             if !safari.buttons["VoiceSearchButton"].exists { break }
         }
         // X covers the post with "See this post in the app" a few seconds later.
-        sleep(5)
-        dismissPopUps()
+        for _ in 0..<2 {
+            sleep(4)
+            dismissPopUps()
+        }
     }
 
     private func dismissPopUps() {
@@ -163,12 +165,6 @@ final class ScoopUITests: XCTestCase {
             let button = safari.buttons[name].firstMatch
             guard button.exists else { continue }
             button.tap()
-            sleep(2)
-        }
-        if safari.staticTexts["See this post in the app"].exists {
-            snapshot("X pop-up")
-            // Its close button has no name; it's a circle at the top right.
-            safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 370, dy: 94)).tap()
             sleep(2)
         }
     }
