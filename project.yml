@@ -1,0 +1,158 @@
+# XcodeGen spec. Run `bash scripts/mac-setup.sh`, or in CI: `xcodegen generate`.
+# The .xcodeproj is generated, not committed.
+name: Scoop
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+# Bundle ID (SCOOP_BUNDLE_ID), signing style and your team come from here.
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  Scoop:
+    type: application
+    platform: iOS
+    sources:
+      - path: Scoop
+      - path: Shared
+        excludes:
+          - "Web/**"
+      - path: Shared/Web/collect.js
+        buildPhase: resources
+    dependencies:
+      - target: ScoopShare
+      - target: ScoopSafari
+    info:
+      path: Scoop/Info.plist
+      properties:
+        CFBundleDisplayName: Scoop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: Scoop
+            CFBundleURLSchemes: [scoop]
+        NSPhotoLibraryAddUsageDescription: &photos Scoop adds the pictures you pick to Photos. It can't see the photos you already have.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SCOOP_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  # "Scoop" in the share sheet.
+  ScoopShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ScoopShare
+      - path: Shared
+        excludes:
+          - "Web/**"
+      - path: Shared/Web/collect.js
+        buildPhase: resources
+      - path: Scoop/Assets.xcassets
+    info:
+      path: ScoopShare/Info.plist
+      properties:
+        CFBundleDisplayName: Scoop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSPhotoLibraryAddUsageDescription: *photos
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Safari runs collect.js on the page before the share button opens.
+            NSExtensionJavaScriptPreprocessingFile: collect
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SCOOP_BUNDLE_ID).share
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  # Hold-tap in Safari.
+  ScoopSafari:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ScoopSafari
+        excludes:
+          - "Web/**"
+      - path: Shared/PictureSaver.swift
+      # These all land at the top of the extension, next to each other, where manifest.json expects them.
+      - path: ScoopSafari/Web
+        buildPhase: resources
+      - path: Shared/Web/collect.js
+        buildPhase: resources
+    dependencies:
+      - sdk: SafariServices.framework
+    info:
+      path: ScoopSafari/Info.plist
+      properties:
+        CFBundleDisplayName: Scoop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSPhotoLibraryAddUsageDescription: *photos
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SCOOP_BUNDLE_ID).safari
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  # Drives the app and Safari in the simulator (see .github/workflows/ios.yml).
+  ScoopUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ScoopUITests
+    dependencies:
+      - target: Scoop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SCOOP_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Scoop:
+    build:
+      targets:
+        Scoop: all
+        ScoopUITests: [test]
+    # Release so pressing Run in Xcode installs the fast, optimised build.
+    run:
+      config: Release
+    test:
+      config: Debug
+      targets:
+        - ScoopUITests
+    archive:
+      config: Release

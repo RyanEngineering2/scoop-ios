@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Scoop",
+  "description": "Hold a picture to save every picture in the post, at full size.",
+  "version": "1.0",
+  "icons": {
+    "48": "icon-48.png",
+    "96": "icon-96.png",
+    "128": "icon-128.png",
+    "256": "icon-256.png",
+    "512": "icon-512.png"
+  },
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": false
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "css": ["content.css"],
+      "js": ["collect.js", "content.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": {
+    "default_title": "Scoop",
+    "default_popup": "popup.html",
+    "default_icon": { "48": "icon-48.png", "96": "icon-96.png" }
+  },
+  "permissions": ["nativeMessaging", "storage", "activeTab"]
+}

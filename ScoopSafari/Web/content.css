@@ -1,0 +1,12 @@
+/* While Scoop's hold-tap is on, stop Safari's own menu, drag and text selection from
+   starting on pictures. content.js sets and removes the attribute. */
+html[data-scoop-hold] img,
+html[data-scoop-hold] picture,
+html[data-scoop-hold] [data-scoop-cover],
+html[data-scoop-hold] a:has(img),
+html[data-scoop-hold] a:has([style*="background-image"]),
+html[data-scoop-hold] [style*="background-image"] {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  -webkit-user-drag: none !important;
+}

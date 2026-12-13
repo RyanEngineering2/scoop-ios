@@ -1,0 +1,52 @@
+# Scoop
+
+An iPhone app that saves every picture in a post or page at once, at the largest size the site has.
+
+- **Share button:** in X or another app, tap Share on a post, pick Scoop, and tap Save. All the post's pictures go to Photos.
+- **Hold-tap in Safari:** hold a picture to get the same grid for that post, or for the whole page.
+- **Paste a link** into the app itself.
+
+iOS doesn't let one app add gestures to another, so hold-tap works in Safari (including x.com there), not inside the X app.
+
+## Put it on your iPhone
+
+1. Download `Scoop-unsigned-ipa` from the latest run under [Actions](../../actions) and unzip it.
+2. Open `Scoop-unsigned.ipa` in Sideloadly and install it with your Apple ID. Keep the app's extensions (leave any "remove extensions" option off), because the share button and Safari hold-tap are extensions.
+3. On the iPhone: **Settings › General › VPN & Device Management ›** your Apple ID **› Trust**.
+
+With a free Apple ID the app stops opening after 7 days, and you can have 3 such apps at a time. Scoop uses 3 of the 10 App IDs you get per week: one for the app and one for each extension.
+
+On a Mac with Xcode, `bash scripts/mac-setup.sh` sets the project up to run straight from Xcode instead.
+
+## Turn it on
+
+1. Open Scoop and tap **Allow…** so it can add to Photos. It can't see the photos you already have.
+2. Share button: if Scoop isn't in the share sheet's app row, swipe to the end, tap **More**, and add it.
+3. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
+
+Hold-tap replaces Safari's own menu for pictures. To get that menu back on a site, switch Scoop off there from the extension button in Safari's address bar.
+
+## What it can't do
+
+- **Private, age-restricted or deleted X posts** don't work from the X app's share button, because the lookup isn't signed in. If you can see the post in Safari, use hold-tap or Share there.
+- **Video** isn't saved.
+- **The X lookup is unofficial.** It's the address X's embedded posts use, so X could change it.
+- **A site may not have a larger version,** or may refuse to hand it out. Scoop then saves the best one it can get. After saving, each picture shows the size you got.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| `Shared/Web/collect.js` | Finds pictures on a page and works out each one's largest version. The rules for X, Reddit, Pinterest and others are in `upgrade()`. |
+| `Shared/XPost.swift` | Gets an X post's pictures from its link. |
+| `Shared/PictureFinder.swift` | Picks the X lookup, the list Safari passed on, or loading the page in a hidden web view. |
+| `Shared/PictureSaver.swift` | Downloads the best version that works and adds the original file to Photos. |
+| `Shared/PickerView.swift` | The grid, used by the app and the share button. |
+| `ScoopShare/` | The share button. |
+| `ScoopSafari/` | The Safari extension: `content.js` draws the hold-tap sheet, and the Swift handler saves. |
+
+## Checks
+
+- `bash ci/check/run.sh` (Mac) checks the X lookup. Add `--live` to ask X about a real post.
+- `python -m http.server`, then open `/ci/web/`, checks `collect.js` and the hold-tap sheet in any browser.
+- The **Try it in a simulator** job drives the app, the share button and Safari on live pages, and uploads screenshots. It uses real sites, so it can fail without anything being wrong here.

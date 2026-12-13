@@ -1,0 +1,110 @@
+import Foundation
+import UniformTypeIdentifiers
+import WebKit
+
+/// Turns a shared or pasted link into a list of pictures.
+enum PictureFinder {
+    enum FindError: LocalizedError {
+        case noPictures
+        case notALink
+        case pageFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .noPictures: "No pictures were found on this page."
+            case .notALink: "That isn't a web link."
+            case .pageFailed(let reason): "The page didn't load. \(reason)"
+            }
+        }
+    }
+
+    /// - Parameter onPage: what collect.js already found, when the page was shared from Safari.
+    static func find(_ url: URL, onPage: FoundPictures? = nil) async throws -> FoundPictures {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            throw FindError.notALink
+        }
+
+        if let id = XPost.id(in: url) {
+            do {
+                return try await XPost.lookUp(id: id, page: url)
+            } catch {
+                // Safari may be signed in and showing a post the lookup can't see.
+                if let onPage, !onPage.pictures.isEmpty { return onPage }
+                throw error
+            }
+        }
+
+        if let onPage, !onPage.pictures.isEmpty { return onPage }
+
+        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image), type != .svg {
+            let picture = Picture(candidates: [url], thumbnail: url)
+            return FoundPictures(title: url.lastPathComponent, page: url, pictures: [picture])
+        }
+
+        let found = try await PageScanner().scan(url)
+        guard !found.pictures.isEmpty else { throw FindError.noPictures }
+        return found
+    }
+
+    /// The first web link in some text, for apps that share "Look at this https://…".
+    static func firstLink(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let range = NSRange(text.startIndex..., in: text)
+        return detector?.matches(in: text, range: range)
+            .compactMap(\.url)
+            .first { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
+    }
+}
+
+/// Loads a page in a web view nobody sees and runs collect.js on it, so pages that build
+/// themselves with scripts work too.
+@MainActor
+private final class PageScanner: NSObject, WKNavigationDelegate {
+    private let webView: WKWebView
+    private var failure: Error?
+
+    override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
+        super.init()
+        webView.navigationDelegate = self
+    }
+
+    func scan(_ url: URL) async throws -> FoundPictures {
+        guard let script = Bundle.main.url(forResource: "collect", withExtension: "js"),
+              let source = try? String(contentsOf: script, encoding: .utf8)
+        else { throw PictureFinder.FindError.pageFailed("collect.js is missing from the app.") }
+
+        defer { webView.stopLoading() }
+        webView.load(URLRequest(url: url, timeoutInterval: 20))
+
+        // Check again and again until the number of pictures settles, for up to about 15 seconds.
+        // Scrolling down a little each time wakes up pictures that only load when they're near.
+        var best = FoundPictures(title: "", page: url, pictures: [])
+        var unchanged = 0
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(750))
+            if let failure { throw PictureFinder.FindError.pageFailed(failure.localizedDescription) }
+            let body = source + "\nwindow.scrollBy(0, window.innerHeight);\nreturn ScoopFinder.collect();"
+            let result = try? await webView.callAsyncJavaScript(
+                body, arguments: [:], in: nil, contentWorld: .defaultClient)
+            guard let collected = result as? [String: Any],
+                  let found = FoundPictures(collected: collected) else { continue }
+            if found.pictures.count > best.pictures.count {
+                best = found
+                unchanged = 0
+            } else if !webView.isLoading {
+                unchanged += 1
+                if unchanged >= (best.pictures.isEmpty ? 5 : 2) { break }
+            }
+        }
+        return best
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as? URLError)?.code != .cancelled else { return }
+        failure = error
+    }
+}

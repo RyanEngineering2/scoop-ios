@@ -1,0 +1,130 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    # Intel pool: the arm64 macOS pool is often capacity-constrained. Override with repo variable MACOS_RUNNER.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 26
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Check the X lookup
+        run: bash ci/check/run.sh
+
+      # Same script people run on their own Mac, so CI also tests it.
+      - name: Set up project with scripts/mac-setup.sh
+        env:
+          SCOOP_NO_OPEN: "1"
+        run: |
+          bash scripts/mac-setup.sh ABCDE12345
+          grep -q "^DEVELOPMENT_TEAM = ABCDE12345$" Config/Local.xcconfig
+          rm Config/Local.xcconfig
+
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project Scoop.xcodeproj -scheme Scoop -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build -quiet \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Scoop.app
+          # Both extensions must be inside, with their scripts where iOS and manifest.json look for them.
+          for f in collect.js PlugIns/ScoopShare.appex/collect.js PlugIns/ScoopSafari.appex/manifest.json \
+                   PlugIns/ScoopSafari.appex/collect.js PlugIns/ScoopSafari.appex/content.js \
+                   PlugIns/ScoopSafari.appex/content.css PlugIns/ScoopSafari.appex/background.js \
+                   PlugIns/ScoopSafari.appex/popup.html PlugIns/ScoopSafari.appex/popup.css \
+                   PlugIns/ScoopSafari.appex/popup.js PlugIns/ScoopSafari.appex/icon-128.png; do
+            test -f "$APP/$f" || { echo "::error::$f is missing from Scoop.app"; find "$APP" | head -80; exit 1; }
+          done
+          for plist in "$APP" "$APP"/PlugIns/*.appex; do
+            /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist/Info.plist"
+          done
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry Scoop-unsigned.ipa Payload
+          ls -lh Scoop-unsigned.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Scoop-unsigned-ipa
+          path: out/Scoop-unsigned.ipa
+          retention-days: 30
+
+  # Uses live websites, so a failure here doesn't stop the build above. Look at the screenshots.
+  simulator:
+    name: Try it in a simulator
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 26
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun simctl list devices available | grep -E "^--|iPhone"
+
+      - name: Generate project
+        env:
+          SCOOP_NO_OPEN: "1"
+        run: bash scripts/mac-setup.sh
+
+      - name: Start an iPhone
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          found = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              for device in devices:
+                  if version and re.fullmatch(r"iPhone 1[5-9]( Pro)?", device["name"]):
+                      found.append((int(version[1]), int(version[2]), device["name"], device["udid"]))
+          print(max(found)[3])')"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build and run the UI tests
+        run: |
+          xcodebuild test \
+            -project Scoop.xcodeproj -scheme Scoop -destination "id=$UDID" \
+            -derivedDataPath build -resultBundlePath out/Scoop.xcresult \
+            -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- \
+            | grep -E "Test Case|error:|warning: .*\.swift|\*\* |XCTAssert|failed"
+        shell: bash -o pipefail {0}
+
+      - name: Collect screenshots
+        if: always()
+        run: |
+          mkdir -p out/shots
+          xcrun xcresulttool export attachments --path out/Scoop.xcresult --output-path out/shots || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator-screenshots
+          path: out/shots
+          retention-days: 14

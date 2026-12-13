@@ -1,0 +1,112 @@
+<!doctype html>
+<!-- Checks collect.js and the hold-tap sheet in any browser. Serve the repo folder
+     (python -m http.server) and open /ci/web/. The results are listed at the top. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scoop web checks</title>
+  <link rel="stylesheet" href="/ScoopSafari/Web/content.css">
+  <style>
+    body { font: 16px system-ui; margin: 12px; }
+    article, section { border: 1px solid #ccc; border-radius: 12px; padding: 12px; margin: 12px 0; }
+    .four { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+    .photo { position: relative; display: block; height: 130px; overflow: hidden; }
+    .photo img { width: 100%; height: 130px; object-fit: cover; }
+    .photo a { position: absolute; inset: 0; z-index: 10; }
+    .photo a span { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+    .old div { position: absolute; inset: 0; background-size: cover; }
+    .old img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; }
+    .glass { position: absolute; inset: 0; }
+    #results li.bad { color: #c00; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <ol id="results"></ol>
+
+  <!-- X (checked on x.com, December 2026): the picture is in an inert block, which can't be
+       touched, and an empty link next to it is stretched over the top. -->
+  <article id="x-post" data-testid="tweet">
+    <img class="avatar" src="/ScoopSafari/Web/icon-96.png" alt="">
+    <p>A post with four pictures</p>
+    <div class="four" id="x-grid"></div>
+  </article>
+
+  <!-- X's older design: a see-through <img> over a <div> with the picture as its background. -->
+  <article id="old-post">
+    <a class="photo old" href="#old">
+      <div style="background-image:url('/ScoopSafari/Web/icon-512.png?old')"></div>
+      <img src="/ScoopSafari/Web/icon-512.png?old" alt="Old">
+    </a>
+    <a href="#words" id="words">A link with only words</a>
+  </article>
+
+  <!-- Instagram and others: an empty layer on top of the picture. -->
+  <article id="glass-post">
+    <div style="position:relative;height:180px">
+      <img id="glass-img" style="width:100%;height:100%;object-fit:cover" alt="Under glass"
+           src="/ScoopSafari/Web/icon-256.png?glass"
+           srcset="/ScoopSafari/Web/icon-256.png?glass 256w, /ScoopSafari/Web/icon-512.png?glass 512w">
+      <div class="glass"></div>
+    </div>
+    <img style="width:120px;height:120px" src="/ScoopSafari/Web/icon-256.png?second" alt="">
+  </article>
+
+  <!-- A gallery inside a shadow root, as Reddit does. -->
+  <shreddit-post id="shadow-post"></shreddit-post>
+
+  <section>
+    <a href="/ScoopSafari/Web/icon-512.png?linked" id="linked"><img style="width:120px;height:120px" src="/ScoopSafari/Web/icon-128.png?linked" alt=""></a>
+    <picture>
+      <source srcset="/ScoopSafari/Web/icon-512.png?pic 1024w, /ScoopSafari/Web/icon-256.png?pic 256w">
+      <img id="picture-img" style="width:120px;height:120px" src="/ScoopSafari/Web/icon-128.png?pic" alt="">
+    </picture>
+    <img style="width:24px;height:24px" src="/ScoopSafari/Web/icon-512.png?tiny" alt="">
+  </section>
+
+  <p id="plain">Some ordinary text to hold on.</p>
+  <p style="height:700px"></p>
+
+  <script>
+    // Four X-style photos. The address is made up for the checks; the picture shown is local.
+    document.getElementById("x-grid").innerHTML = [1, 2, 3, 4].map((n) => `
+      <div class="photo">
+        <div inert><div><img src="/ScoopSafari/Web/icon-512.png?x${n}" alt="Photo ${n}"></div></div>
+        <a href="#photo-${n}"><span>View media</span></a>
+      </div>`).join("");
+    const shadow = document.getElementById("shadow-post").attachShadow({ mode: "open" });
+    shadow.innerHTML = [1, 2].map((n) =>
+      `<img style="width:150px;height:150px" src="/ScoopSafari/Web/icon-512.png?s${n}" alt="Shadow ${n}">`).join("");
+
+    // Stand-in for Safari's extension API. window.failNext = {...} makes the next save fail.
+    const stored = {};
+    const changed = [];
+    const messages = [];
+    window.sent = [];
+    window.browser = {
+      storage: {
+        local: {
+          get: async (name) => ({ [name]: stored[name] }),
+          set: async (values) => { Object.assign(stored, values); changed.forEach((f) => f()); },
+        },
+        onChanged: { addListener: (f) => changed.push(f) },
+      },
+      runtime: {
+        onMessage: { addListener: (f) => messages.push(f) },
+        sendMessage: async (message) => {
+          window.sent.push(message);
+          await new Promise((done) => setTimeout(done, window.saveDelay ?? 60));
+          const failure = window.failNext;
+          window.failNext = null;
+          return failure || { ok: true, width: 2048, height: 1536 };
+        },
+      },
+    };
+    window.pressToolbarButton = () => messages.forEach((f) => f({ type: "show-page" }));
+  </script>
+  <script src="/Shared/Web/collect.js"></script>
+  <script src="/ScoopSafari/Web/content.js"></script>
+  <script src="checks.js"></script>
+</body>
+</html>

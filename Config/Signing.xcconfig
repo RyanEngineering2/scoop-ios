@@ -1,0 +1,15 @@
+// Signing defaults for the app and its two extensions.
+//
+// Values for your own machine go in Local.xcconfig next to this file. It is optional
+// and git-ignored; scripts/mac-setup.sh writes it for you. For example:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   SCOOP_BUNDLE_ID = com.yourname.scoop
+//
+// Later lines win, so anything in Local.xcconfig overrides the defaults below.
+// The extensions use the same ID with .share and .safari added.
+
+SCOOP_BUNDLE_ID = com.ryanengineering2.scoop
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"
