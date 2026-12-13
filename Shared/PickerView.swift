@@ -98,6 +98,12 @@ struct PickerView: View {
             } else if case .finished = model.phase, model.failedCount > 0 {
                 Text(failureSummary).font(.footnote).foregroundStyle(.red)
             }
+            if model.canSaveStraightAway {
+                Toggle("Save X posts straight away", isOn: $model.savesStraightAway)
+                    .font(.subheadline)
+                    .accessibilityIdentifier("straight-away")
+                    .padding(.bottom, 4)
+            }
             Button(action: model.save) {
                 saveLabel.frame(maxWidth: .infinity).padding(.vertical, 6)
             }

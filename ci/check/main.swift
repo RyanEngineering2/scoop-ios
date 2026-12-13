@@ -57,6 +57,7 @@ check("fallbacks", two.pictures[0].candidates.dropFirst().map(\.absoluteString),
 ])
 check("size and title", "\(two.pictures[0].pixelWidth!)x\(two.pictures[0].pixelHeight!) \(two.title)", "4096x2304 A (@a)")
 check("no note", two.note, nil)
+check("may be saved straight away", two.isXPost, true)
 
 let mixed = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(video)]"), page: page)
 check("video left out and mentioned", [mixed.pictures.count, mixed.note == nil ? 0 : 1], [1, 1])
@@ -85,6 +86,7 @@ let collected = FoundPictures(collected: [
     ],
 ])
 check("collected page", collected?.pictures.map(\.candidates.count), [2])
+check("a whole page is never saved straight away", collected?.isXPost, false)
 
 if CommandLine.arguments.contains("--live") {
     let link = URL(string: "https://x.com/perrypumas/status/894001459754180609")!

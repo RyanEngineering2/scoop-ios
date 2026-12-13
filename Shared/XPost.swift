@@ -68,7 +68,8 @@ enum XPost {
             title: post.user.map { "\($0.name) (@\($0.screen_name))" } ?? "X post",
             page: page,
             pictures: all,
-            note: videos > 0 ? "This post also has video, which Scoop doesn't save." : nil
+            note: videos > 0 ? "This post also has video, which Scoop doesn't save." : nil,
+            isXPost: true
         )
     }
 

@@ -25,8 +25,20 @@ final class PickerModel: ObservableObject {
     /// Set when Photos access is off, which no amount of retrying fixes.
     @Published private(set) var problem: String?
 
+    /// Save an X post's ticked pictures as soon as they're found, without waiting for a tap on Save.
+    @Published var savesStraightAway = UserDefaults.standard.bool(forKey: "savesStraightAway") {
+        didSet { UserDefaults.standard.set(savesStraightAway, forKey: "savesStraightAway") }
+    }
+
+    /// Only the share button offers that. Its settings are its own: the app can't see or change them.
+    private let offersStraightAway: Bool
     private var task: Task<Void, Never>?
 
+    init(offersStraightAway: Bool = false) {
+        self.offersStraightAway = offersStraightAway
+    }
+
+    var canSaveStraightAway: Bool { offersStraightAway && found?.isXPost == true }
     var pictures: [Picture] { found?.pictures ?? [] }
     var chosen: [Picture] { pictures.filter { selected.contains($0.id) } }
     var failedCount: Int {
@@ -44,6 +56,7 @@ final class PickerModel: ObservableObject {
                 self.found = found
                 selected = Set(found.pictures.filter(\.startsSelected).map(\.id))
                 phase = .choosing
+                if canSaveStraightAway && savesStraightAway { save() }
             } catch {
                 guard !Task.isCancelled else { return }
                 phase = .failed(error.localizedDescription)

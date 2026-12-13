@@ -23,6 +23,8 @@ struct FoundPictures {
     var pictures: [Picture]
     /// Something worth telling the person, e.g. that a video was left out.
     var note: String?
+    /// These are exactly one X post's pictures, not everything on a page, so it's safe to save them unasked.
+    var isXPost = false
 }
 
 extension Picture {

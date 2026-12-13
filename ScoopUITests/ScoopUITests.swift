@@ -40,14 +40,7 @@ final class ScoopUITests: XCTestCase {
     func test2ShareFromSafari() {
         openInSafari(post)
         snapshot("post in Safari")
-        openShareSheet()
-        snapshot("share sheet")
-        let scoop = safari.cells["Scoop"].firstMatch
-        XCTAssertTrue(scoop.waitForExistence(timeout: 20), "Scoop isn't in the share sheet")
-        scoop.tap()
-
-        let save = safari.buttons["save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 40), "The share button's grid didn't open")
+        let save = shareToScoop()
         sleep(4)
         snapshot("grid")
         XCTAssertEqual(save.label, "Save 4 to Photos")
@@ -66,7 +59,7 @@ final class ScoopUITests: XCTestCase {
         let allow = settings.switches.firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         if allow.value as? String != "1" {
-            allow.switches.firstMatch.exists ? allow.switches.firstMatch.tap() : allow.tap()
+            flip(allow)
         }
         sleep(2)
         snapshot("extension on")
@@ -87,7 +80,29 @@ final class ScoopUITests: XCTestCase {
         try hold(on: post)
     }
 
-    func test6LookInPhotos() {
+    /// With the setting on, sharing a post saves it without a tap on Save.
+    func test6ShareStraightAway() {
+        openInSafari(post)
+        _ = shareToScoop()
+        let straightAway = safari.switches["straight-away"].firstMatch
+        XCTAssertTrue(straightAway.waitForExistence(timeout: 10), "The setting isn't shown for an X post")
+        XCTAssertEqual(straightAway.value as? String, "0", "It should be off until someone turns it on")
+        flip(straightAway)
+        sleep(1)
+        snapshot("setting on")
+        XCTAssertEqual(straightAway.value as? String, "1", "The setting didn't turn on")
+        XCTAssertEqual(safari.buttons["save"].label, "Save 4 to Photos", "Turning it on shouldn't save by itself")
+        safari.buttons["Cancel"].firstMatch.tap()
+        sleep(3)
+
+        // Nothing taps Save from here on.
+        let save = shareToScoop()
+        snapshot("saving by itself")
+        allowPhotos()
+        waitUntilSaved(save)
+    }
+
+    func test7LookInPhotos() {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
         sleep(5)
@@ -131,13 +146,15 @@ final class ScoopUITests: XCTestCase {
         sleep(2)
         snapshot("after holding")
 
-        let save = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save '")).firstMatch
+        // Pages can have a Save button of their own (Wikipedia does), so match Scoop's exact words.
+        let save = page.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ to Photos'")).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10), "Scoop's sheet didn't open")
         save.tap()
         allowPhotos()
         snapshot("saving")
         // "Save 4…" becomes "Saving 1 of 4…", then "Saved"; the sheet closes itself if all went well.
-        let button = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sav'")).firstMatch
+        let button = page.buttons.matching(
+            NSPredicate(format: "label MATCHES 'Save [0-9]+ to Photos|Saving [0-9]+ of .*|Saved|Try .*'")).firstMatch
         let deadline = Date().addingTimeInterval(120)
         while button.exists, Date() < deadline { sleep(1) }
         let finished = !button.exists
@@ -169,6 +186,23 @@ final class ScoopUITests: XCTestCase {
             button.tap()
             sleep(2)
         }
+    }
+
+    /// Picks Scoop in Safari's share sheet and returns the Save button of the grid that opens.
+    private func shareToScoop() -> XCUIElement {
+        openShareSheet()
+        snapshot("share sheet")
+        let scoop = safari.cells["Scoop"].firstMatch
+        XCTAssertTrue(scoop.waitForExistence(timeout: 20), "Scoop isn't in the share sheet")
+        scoop.tap()
+        let save = safari.buttons["save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 40), "The share button's grid didn't open")
+        return save
+    }
+
+    /// Tapping the words next to a switch does nothing, so tap the switch itself.
+    private func flip(_ row: XCUIElement) {
+        row.switches.firstMatch.exists ? row.switches.firstMatch.tap() : row.tap()
     }
 
     private func openShareSheet() {

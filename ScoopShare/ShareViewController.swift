@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// What opens when you pick Scoop in the share sheet.
 final class ShareViewController: UIViewController {
-    private let model = PickerModel()
+    private let model = PickerModel(offersStraightAway: true)
 
     override func viewDidLoad() {
         super.viewDidLoad()

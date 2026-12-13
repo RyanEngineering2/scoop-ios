@@ -86,6 +86,7 @@ struct HomeView: View {
         Section("2. Use the share button") {
             step("square.and.arrow.up", "In X or another app, tap Share on a post, then pick Scoop.")
             step("ellipsis", "Scoop not in the row? Swipe to the end, tap More, then add it.")
+            step("bolt", "To skip tapping Save, turn on Save X posts straight away when Scoop opens from the share button.")
         }
     }
 

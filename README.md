@@ -2,7 +2,7 @@
 
 An iPhone app that saves every picture in a post or page at once, at the largest size the site has.
 
-- **Share button:** in X or another app, tap Share on a post, pick Scoop, and tap Save. All the post's pictures go to Photos.
+- **Share button:** in X or another app, tap Share on a post, pick Scoop, and tap Save. All the post's pictures go to Photos. It can also save X posts straight away, without the tap on Save.
 - **Hold-tap in Safari:** hold a picture to get the same grid for that post, or for the whole page.
 - **Paste a link** into the app itself.
 
@@ -22,7 +22,8 @@ On a Mac with Xcode, `bash scripts/mac-setup.sh` sets the project up to run stra
 
 1. Open Scoop and tap **Allow…** so it can add to Photos. It can't see the photos you already have.
 2. Share button: if Scoop isn't in the share sheet's app row, swipe to the end, tap **More**, and add it.
-3. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
+3. To skip tapping Save: share an X post to Scoop once and turn on **Save X posts straight away**, above the Save button. From then on, picking Scoop saves the post's own pictures and closes. Pictures in a post it quotes are left out, as they start unticked. Turn it off in the same place, while Scoop is saving. Other sites always show the grid first, because a whole page can have a lot of pictures.
+4. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
 
 Hold-tap replaces Safari's own menu for pictures. To get that menu back on a site, switch Scoop off there from the extension button in Safari's address bar.
 
