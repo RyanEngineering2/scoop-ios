@@ -82,14 +82,14 @@ jobs:
           path: out/Scoop-unsigned.ipa
           retention-days: 30
 
-  # Only when started by hand (Actions > iOS build > Run workflow): a full run takes about 30 minutes,
-  # and a private repo's free Mac time is only about 190 minutes a month.
+  # Only when started by hand (Actions > iOS build > Run workflow): a full run takes 30 minutes or more.
+  # (That's free for a public repo. A private one gets about 190 minutes of Mac time a month.)
   # Uses live websites, so a failure can also be the site's. Look at the screenshots.
   simulator:
     name: Try it in a simulator
     if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 

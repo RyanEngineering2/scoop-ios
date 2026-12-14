@@ -8,6 +8,8 @@ final class ScoopUITests: XCTestCase {
     private let post = "https://x.com/perrypumas/status/894001459754180609"
     /// A public post with a photo and a short video.
     private let videoPost = "https://x.com/i/status/1577855540407197696"
+    /// A public post with only a video, in 720p, 360p and 180p.
+    private let singleVideoPost = "https://x.com/i/status/1065692031626829824"
     /// A four-page work from pixiv's own account.
     private let work = "https://www.pixiv.net/artworks/152819011"
     /// A page with ordinary linked pictures.
@@ -78,6 +80,10 @@ final class ScoopUITests: XCTestCase {
         try hold(on: post)
     }
 
+    func test5HoldOnXVideo() throws {
+        try hold(on: singleVideoPost, quality: "360p")
+    }
+
     /// With the setting on, sharing a post saves it without a tap on Save.
     func test6ShareStraightAway() {
         openInSafari(post)
@@ -140,7 +146,7 @@ final class ScoopUITests: XCTestCase {
         waitUntilSaved(save)
     }
 
-    private func hold(on address: String) throws {
+    private func hold(on address: String, quality: String? = nil) throws {
         openInSafari(address)
         // X covers the post with "See this post in the app" a few seconds later.
         for _ in 0..<2 {
@@ -178,7 +184,21 @@ final class ScoopUITests: XCTestCase {
 
         // Pages can have a Save button of their own (Wikipedia does), so match Scoop's exact words.
         let save = page.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ to Photos'")).firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 10), "Scoop's sheet didn't open")
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "Scoop's sheet didn't open")
+        if let quality {
+            let menu = page.descendants(matching: .any)
+                .matching(NSPredicate(format: "value BEGINSWITH 'Best (' OR label BEGINSWITH 'Best ('")).firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20), "No menu with video qualities")
+            sleep(3)  // file sizes
+            snapshot("video in the sheet")
+            menu.tap()
+            sleep(2)
+            snapshot("video qualities in Safari")
+            safari.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", quality)).firstMatch.tap()
+            sleep(1)
+            snapshot("quality chosen in Safari")
+        }
         save.tap()
         allowPhotos()
         snapshot("saving")
