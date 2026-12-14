@@ -148,7 +148,7 @@ jobs:
         run: |
           mkdir -p out/shots
           xcrun simctl spawn "$UDID" log show --last 60m --style compact --info \
-            --predicate 'process == "ScoopSafari" OR eventMessage CONTAINS "com.ryanengineering2.scoop.safari"' \
+            --predicate 'process == "ScoopSafari" OR (process CONTAINS "Safari" AND eventMessage CONTAINS[c] "native")' \
             > out/shots/safari-extension.log || true
           cp "$HOME"/Library/Logs/DiagnosticReports/Scoop* out/shots/ 2>/dev/null || true
           ls -l out/shots

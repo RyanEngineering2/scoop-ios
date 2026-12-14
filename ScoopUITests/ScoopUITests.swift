@@ -18,6 +18,8 @@ final class ScoopUITests: XCTestCase {
     private let app = XCUIApplication()
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    /// Set by test3. Without the extension there's nothing to hold a picture for.
+    private static var extensionIsOn = false
 
     override func setUp() {
         continueAfterFailure = false
@@ -73,6 +75,7 @@ final class ScoopUITests: XCTestCase {
         }
         sleep(1)
         snapshot("websites allowed")
+        Self.extensionIsOn = true
     }
 
     func test4HoldOnOrdinaryPage() throws {
@@ -150,6 +153,7 @@ final class ScoopUITests: XCTestCase {
     }
 
     private func hold(on address: String, quality: String? = nil) throws {
+        try XCTSkipUnless(Self.extensionIsOn, "Scoop's Safari extension isn't on")
         openInSafari(address)
         let isX = address.contains("//x.com/")
         if isX { closePopUpOnX() }
@@ -224,8 +228,8 @@ final class ScoopUITests: XCTestCase {
         }
     }
 
-    private func press(_ point: CGPoint, seconds: TimeInterval) {
-        safari.coordinate(withNormalizedOffset: .zero)
+    private func press(_ point: CGPoint, seconds: TimeInterval, in other: XCUIApplication? = nil) {
+        (other ?? safari).coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: point.x, dy: point.y))
             .press(forDuration: seconds)
     }
@@ -291,13 +295,27 @@ final class ScoopUITests: XCTestCase {
 
     private func openRow(_ name: String, in settings: XCUIApplication) {
         let row = settings.staticTexts[name].firstMatch
-        for _ in 0..<12 where !(row.exists && row.isHittable) {
-            settings.swipeUp()
+        _ = row.waitForExistence(timeout: 15)
+        let clearOfBars = settings.frame.insetBy(dx: 0, dy: 120)
+        var last: CGRect?
+        for _ in 0..<30 {
+            sleep(1)
+            let frame = (try? row.snapshot())?.frame
+            if let frame, clearOfBars.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                // Two looks in the same place: the screen has stopped moving. (isHittable and tap()
+                // fail the test if it hasn't.)
+                if frame == last {
+                    press(CGPoint(x: frame.midX, y: frame.midY), seconds: 0.1, in: settings)
+                    sleep(2)
+                    return
+                }
+            } else {
+                settings.swipeUp(velocity: .slow)
+            }
+            last = frame
         }
-        if !row.waitForExistence(timeout: 5) { snapshot("no row called \(name)") }
-        XCTAssertTrue(row.exists, "No row called \(name)")
-        row.tap()
-        sleep(2)
+        snapshot("no row called \(name)")
+        XCTFail("No row called \(name)")
     }
 
     /// Answers the Photos question if it appears.
