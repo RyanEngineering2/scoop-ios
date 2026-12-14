@@ -157,6 +157,7 @@ final class ScoopUITests: XCTestCase {
         openInSafari(address)
         let isX = address.contains("//x.com/")
         if isX { closePopUpOnX() }
+        closeTip()
         let page = safari.webViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
         snapshot("page")
@@ -186,7 +187,8 @@ final class ScoopUITests: XCTestCase {
 
         // Pages can have a Save button of their own (Wikipedia does), so match Scoop's exact words.
         let save = page.buttons.matching(NSPredicate(format: "label MATCHES 'Save [0-9]+ to Photos'")).firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 20), "Scoop's sheet didn't open")
+        // A video is looked up first, and the simulator can take 20 seconds to start Scoop's part of that.
+        XCTAssertTrue(save.waitForExistence(timeout: 90), "Scoop's sheet didn't open")
         if let quality {
             let menu = page.descendants(matching: .any)
                 .matching(NSPredicate(format: "value BEGINSWITH 'Best (' OR label BEGINSWITH 'Best ('")).firstMatch
@@ -202,13 +204,13 @@ final class ScoopUITests: XCTestCase {
             snapshot("quality chosen in Safari")
         }
         save.tap()
-        allowPhotos()
         snapshot("saving")
         // "Save 4…" becomes "Saving 1 of 4…", then "Saved"; the sheet closes itself if all went well.
         let button = page.buttons.matching(
             NSPredicate(format: "label MATCHES 'Save [0-9]+ to Photos|Saving [0-9]+ of .*|Saved|Try .*'")).firstMatch
-        let deadline = Date().addingTimeInterval(120)
-        while button.exists, Date() < deadline { sleep(1) }
+        let deadline = Date().addingTimeInterval(180)
+        // The Photos question comes once Scoop's part has started, which can take a while too.
+        while button.exists, Date() < deadline { allowPhotos(within: 1) }
         let finished = !button.exists
         snapshot("after saving")
         XCTAssertTrue(finished, "The sheet didn't finish and close")
@@ -226,6 +228,14 @@ final class ScoopUITests: XCTestCase {
             }
             sleep(3)
         }
+    }
+
+    /// Safari explains its buttons on the first page it shows, and the next touch only closes that.
+    private func closeTip() {
+        let close = safari.otherElements["TipView"].buttons["Close"].firstMatch
+        guard close.waitForExistence(timeout: 5), let shown = try? close.snapshot() else { return }
+        press(CGPoint(x: shown.frame.midX, y: shown.frame.midY), seconds: 0.1)
+        sleep(2)
     }
 
     private func press(_ point: CGPoint, seconds: TimeInterval, in other: XCUIApplication? = nil) {
@@ -319,10 +329,10 @@ final class ScoopUITests: XCTestCase {
     }
 
     /// Answers the Photos question if it appears.
-    private func allowPhotos() {
+    private func allowPhotos(within seconds: TimeInterval = 6) {
         let allow = springboard.buttons.matching(
             NSPredicate(format: "label IN {'Allow', 'OK', 'Add Photos Only', 'Allow Full Access'}")).firstMatch
-        if allow.waitForExistence(timeout: 6) {
+        if allow.waitForExistence(timeout: seconds) {
             snapshot("Photos question")
             allow.tap()
         }
