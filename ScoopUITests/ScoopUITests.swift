@@ -50,6 +50,9 @@ final class ScoopUITests: XCTestCase {
     }
 
     func test3TurnOnSafariExtension() {
+        // Safari only lists the extension once the app has been opened.
+        app.launch()
+        sleep(5)
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.terminate()
         settings.launch()
@@ -149,15 +152,7 @@ final class ScoopUITests: XCTestCase {
     private func hold(on address: String, quality: String? = nil) throws {
         openInSafari(address)
         let isX = address.contains("//x.com/")
-        if isX {
-            // X covers the post with "See this post in the app" after a while. That pop-up can be gone
-            // again by the time it's tapped, which snapshot() survives and tap() doesn't.
-            let close = safari.buttons.matching(NSPredicate(format: "label IN {'Dismiss', 'Close'}")).firstMatch
-            if close.waitForExistence(timeout: 30), let shown = try? close.snapshot() {
-                press(CGPoint(x: shown.frame.midX, y: shown.frame.midY), seconds: 0.1)
-                sleep(2)
-            }
-        }
+        if isX { closePopUpOnX() }
         let page = safari.webViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
         snapshot("page")
@@ -213,6 +208,20 @@ final class ScoopUITests: XCTestCase {
         let finished = !button.exists
         snapshot("after saving")
         XCTAssertTrue(finished, "The sheet didn't finish and close")
+    }
+
+    /// X covers the post with "See this post in the app" after a while. Closing that can reload the
+    /// page, which brings it back, so this goes on until it stays away.
+    private func closePopUpOnX() {
+        let close = safari.buttons.matching(NSPredicate(format: "label IN {'Dismiss', 'Close'}")).firstMatch
+        for _ in 0..<6 {
+            guard close.waitForExistence(timeout: 20) else { return }
+            // It can be gone again by now, which snapshot() survives and tap() doesn't.
+            if let shown = try? close.snapshot() {
+                press(CGPoint(x: shown.frame.midX, y: shown.frame.midY), seconds: 0.1)
+            }
+            sleep(3)
+        }
     }
 
     private func press(_ point: CGPoint, seconds: TimeInterval) {
