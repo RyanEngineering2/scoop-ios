@@ -27,6 +27,11 @@ window.checks = (async () => {
     "https://pbs.twimg.com/media/AbC?format=jpg&name=orig");
   check("X, webp asks for the uploaded formats", ScoopFinder.upgrade(new URL("https://pbs.twimg.com/media/A?format=webp&name=small")).slice(0, 2),
     ["https://pbs.twimg.com/media/A?format=jpg&name=orig", "https://pbs.twimg.com/media/A?format=png&name=orig"]);
+  const pixiv = "https://i.pximg.net/img-original/img/2026/12/12/23/08/25/153160942_p1";
+  check("pixiv", ScoopFinder.upgrade(new URL("https://i.pximg.net/c/540x540_70/img-master/img/2026/12/12/23/08/25/153160942_p1_master1200.jpg")),
+    [`${pixiv}.jpg`, `${pixiv}.png`, `${pixiv}.gif`, "https://i.pximg.net/img-master/img/2026/12/12/23/08/25/153160942_p1_master1200.jpg"]);
+  check("pixiv, square preview", best("https://i.pximg.net/c/250x250_80_a2/custom-thumb/img/2026/12/12/23/08/25/153160942_p1_custom1200.jpg"), `${pixiv}.jpg`);
+  check("pixiv original left alone", best(`${pixiv}.png`), null);
   check("Reddit", best("https://preview.redd.it/my-title-here-v0-abc123def.jpg?width=640&crop=smart&auto=webp&s=ff"),
     "https://i.redd.it/abc123def.jpg");
   check("Bluesky", best("https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/bafk@jpeg"),
@@ -147,6 +152,19 @@ window.checks = (async () => {
   check("No Photos access: link to the app", sheet().querySelector(".message a").getAttribute("href"), "scoop://photos");
   sheet().querySelector(".top button").click();
   check("Cancel closes", sheet() ?? null, null);
+
+  // An answer that never comes. The real limit is 90 seconds, so make that one timer short.
+  await touch(document.getElementById("glass-img"));
+  const setTimer = window.setTimeout;
+  window.setTimeout = (work, ms, ...rest) => setTimer(work, ms === 90_000 ? 100 : ms, ...rest);
+  window.saveDelay = 100_000_000;
+  sheet().querySelector(".save").click();
+  await wait(300);
+  window.setTimeout = setTimer;
+  delete window.saveDelay;
+  check("No answer: says so and stops waiting", text(".message").startsWith("Scoop's app part didn't answer."), true);
+  check("...and can be tried again", [text(".save"), sheet().querySelector(".save").disabled], ["Save 2 to Photos", false]);
+  sheet().querySelector(".top button").click();
 
   await touch(document.getElementById("shadow-post"), {});
   check("Holding inside a shadow root", text("strong"), "2 pictures");

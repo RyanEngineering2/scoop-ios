@@ -24,14 +24,13 @@ enum PictureFinder {
             throw FindError.notALink
         }
 
-        if let id = XPost.id(in: url) {
-            do {
-                return try await XPost.lookUp(id: id, page: url)
-            } catch {
-                // Safari may be signed in and showing a post the lookup can't see.
-                if let onPage, !onPage.pictures.isEmpty { return onPage }
-                throw error
-            }
+        do {
+            if let id = XPost.id(in: url) { return try await XPost.lookUp(id: id, page: url) }
+            if let id = PixivWork.id(in: url) { return try await PixivWork.lookUp(id: id) }
+        } catch {
+            // Safari may be signed in and showing a post the lookup can't see.
+            if let onPage, !onPage.pictures.isEmpty { return onPage }
+            throw error
         }
 
         if let onPage, !onPage.pictures.isEmpty { return onPage }

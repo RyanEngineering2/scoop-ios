@@ -57,7 +57,7 @@ check("fallbacks", two.pictures[0].candidates.dropFirst().map(\.absoluteString),
 ])
 check("size and title", "\(two.pictures[0].pixelWidth!)x\(two.pictures[0].pixelHeight!) \(two.title)", "4096x2304 A (@a)")
 check("no note", two.note, nil)
-check("may be saved straight away", two.isXPost, true)
+check("may be saved straight away", two.isOnePost, true)
 
 let mixed = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(video)]"), page: page)
 check("video left out and mentioned", [mixed.pictures.count, mixed.note == nil ? 0 : 1], [1, 1])
@@ -76,6 +76,49 @@ check("restricted", error {
 }, "unavailable")
 check("not JSON", error { _ = try XPost.pictures(from: Data("<html>".utf8), page: page) }, "unavailable")
 
+// MARK: pixiv
+
+func work(_ link: String) -> String? { PixivWork.id(in: URL(string: link)!) }
+check("work links", [
+    work("https://www.pixiv.net/artworks/152819011"),
+    work("https://www.pixiv.net/en/artworks/152819011?p=2#3"),
+    work("https://www.pixiv.net/i/5"),
+    work("https://www.pixiv.net/member_illust.php?mode=medium&illust_id=6"),
+], ["152819011", "152819011", "5", "6"])
+check("not work links", [
+    work("https://www.pixiv.net/en/users/11"),
+    work("https://www.pixiv.net/artworks/"),
+    work("https://www.pixiv.net/novel/show.php?id=7"),
+    work("https://notpixiv.net/artworks/8"),
+    work("https://x.com/a/status/9"),
+], [nil, nil, nil, nil, nil])
+
+func pixivPage(_ file: String) -> String {
+    let base = "https:\\/\\/i.pximg.net"  // pixiv writes its slashes like this
+    return """
+    {"urls":{"thumb_mini":"\(base)/c/128x128/img-master/img/1_p0_square1200.jpg",
+     "small":"\(base)/c/540x540_70/img-master/img/1_p0_master1200.jpg",
+     "regular":"\(base)/img-master/img/1_p0_master1200.jpg",
+     "original":"\(base)/img-original/img/\(file)"},"width":2542,"height":2694}
+    """
+}
+func pixivAnswer(_ pages: String) -> Data { Data(#"{"error":false,"message":"","body":[\#(pages)]}"#.utf8) }
+
+let drawing = try PixivWork.pictures(from: pixivAnswer(pixivPage("1_p0.png") + "," + pixivPage("1_p1.jpg")), id: "1")
+check("pixiv pages, originals first", drawing.pictures.map { $0.candidates.map(\.absoluteString) }, [
+    ["https://i.pximg.net/img-original/img/1_p0.png", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
+    ["https://i.pximg.net/img-original/img/1_p1.jpg", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
+])
+check("pixiv preview", drawing.pictures[0].thumbnail.absoluteString,
+      "https://i.pximg.net/c/540x540_70/img-master/img/1_p0_master1200.jpg")
+check("pixiv downloads name the site", drawing.page.host, "www.pixiv.net")
+check("pixiv may be saved straight away", [drawing.isOnePost, drawing.note == nil], [true, true])
+let animation = try PixivWork.pictures(from: pixivAnswer(pixivPage("1_ugoira0.jpg")), id: "1")
+check("pixiv animation: asks first and says why", [animation.isOnePost, animation.note == nil], [false, false])
+let hidden = #"{"urls":{"thumb_mini":null,"small":null,"regular":null,"original":null},"width":1,"height":1}"#
+check("pixiv work it won't show", error { _ = try PixivWork.pictures(from: pixivAnswer(hidden), id: "1") }, "unavailable")
+check("pixiv error", error { _ = try PixivWork.pictures(from: pixivAnswer(""), id: "1") }, "unavailable")
+
 // MARK: What collect.js sends
 
 let collected = FoundPictures(collected: [
@@ -86,12 +129,14 @@ let collected = FoundPictures(collected: [
     ],
 ])
 check("collected page", collected?.pictures.map(\.candidates.count), [2])
-check("a whole page is never saved straight away", collected?.isXPost, false)
+check("a whole page is never saved straight away", collected?.isOnePost, false)
 
 if CommandLine.arguments.contains("--live") {
     let link = URL(string: "https://x.com/perrypumas/status/894001459754180609")!
     let live = try await XPost.lookUp(id: XPost.id(in: link)!, page: link)
     check("live post", live.pictures.count, 4)
+    let liveWork = try await PixivWork.lookUp(id: "152819011")
+    check("live pixiv work", liveWork.pictures.count, 4)
 }
 
 print(failures == 0 ? "All good." : "\(failures) failed.")

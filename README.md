@@ -2,7 +2,7 @@
 
 An iPhone app that saves every picture in a post or page at once, at the largest size the site has.
 
-- **Share button:** in X or another app, tap Share on a post, pick Scoop, and tap Save. All the post's pictures go to Photos. It can also save X posts straight away, without the tap on Save.
+- **Share button:** in X, pixiv or another app, tap Share on a post, pick Scoop, and tap Save. All the post's pictures go to Photos. It can also save X and pixiv posts straight away, without the tap on Save.
 - **Hold-tap in Safari:** hold a picture to get the same grid for that post, or for the whole page.
 - **Paste a link** into the app itself.
 
@@ -22,25 +22,25 @@ On a Mac with Xcode, `bash scripts/mac-setup.sh` sets the project up to run stra
 
 1. Open Scoop and tap **Allow…** so it can add to Photos. It can't see the photos you already have.
 2. Share button: if Scoop isn't in the share sheet's app row, swipe to the end, tap **More**, and add it.
-3. To skip tapping Save: share an X post to Scoop once and turn on **Save X posts straight away**, above the Save button. From then on, picking Scoop saves the post's own pictures and closes. Pictures in a post it quotes are left out, as they start unticked. Turn it off in the same place, while Scoop is saving. Other sites always show the grid first, because a whole page can have a lot of pictures.
+3. To skip tapping Save: share an X or pixiv post to Scoop once and turn on **Save posts straight away**, above the Save button. From then on, picking Scoop saves the post's own pictures and closes. Pictures in a post it quotes are left out, as they start unticked. Turn it off in the same place, while Scoop is saving. Other sites always show the grid first, because a whole page can have a lot of pictures.
 4. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
 
 Hold-tap replaces Safari's own menu for pictures. To get that menu back on a site, switch Scoop off there from the extension button in Safari's address bar.
 
 ## What it can't do
 
-- **Private, age-restricted or deleted X posts** don't work from the X app's share button, because the lookup isn't signed in. If you can see the post in Safari, use hold-tap or Share there.
-- **Video** isn't saved.
-- **The X lookup is unofficial.** It's the address X's embedded posts use, so X could change it.
+- **Private, age-restricted (including R-18) or deleted posts** don't work from the X or pixiv app's share button, because the lookup isn't signed in. If you can see the post in Safari, use hold-tap or Share there.
+- **Video** isn't saved. Of a pixiv animation (ugoira) you only get the first frame.
+- **The X and pixiv lookups are unofficial.** They use the addresses X's embedded posts and pixiv's own website use, so either site could change them.
 - **A site may not have a larger version,** or may refuse to hand it out. Scoop then saves the best one it can get. After saving, each picture shows the size you got.
 
 ## How it works
 
 | Part | What it does |
 |---|---|
-| `Shared/Web/collect.js` | Finds pictures on a page and works out each one's largest version. The rules for X, Reddit, Pinterest and others are in `upgrade()`. |
-| `Shared/XPost.swift` | Gets an X post's pictures from its link. |
-| `Shared/PictureFinder.swift` | Picks the X lookup, the list Safari passed on, or loading the page in a hidden web view. |
+| `Shared/Web/collect.js` | Finds pictures on a page and works out each one's largest version. The rules for X, pixiv, Reddit, Pinterest and others are in `upgrade()`. |
+| `Shared/XPost.swift`, `Shared/PixivWork.swift` | Get a post's pictures from its link. |
+| `Shared/PictureFinder.swift` | Picks the X or pixiv lookup, the list Safari passed on, or loading the page in a hidden web view. |
 | `Shared/PictureSaver.swift` | Downloads the best version that works and adds the original file to Photos. |
 | `Shared/PickerView.swift` | The grid, used by the app and the share button. |
 | `ScoopShare/` | The share button. |
@@ -48,6 +48,8 @@ Hold-tap replaces Safari's own menu for pictures. To get that menu back on a sit
 
 ## Checks
 
-- `bash ci/check/run.sh` (Mac) checks the X lookup. Add `--live` to ask X about a real post.
+- `bash ci/check/run.sh` (Mac) checks the X and pixiv lookups. Add `--live` to ask both sites about a real post.
 - `python -m http.server`, then open `/ci/web/`, checks `collect.js` and the hold-tap sheet in any browser.
-- The **Try it in a simulator** job drives the app, the share button and Safari on live pages, and uploads screenshots. It uses real sites, so it can fail without anything being wrong here.
+- The **Try it in a simulator** job drives the app, the share button and Safari on live pages, and uploads screenshots. It uses real sites, so it can fail without anything being wrong here. It only runs when you start it: **Actions › iOS build › Run workflow**, or `gh workflow run ios.yml -f tests="test6ShareStraightAway"` for just one test.
+
+A push only builds the IPA, about 3 minutes. A full simulator run takes about 30, and GitHub's free plan covers only about 190 Mac minutes a month for all your private repos together.

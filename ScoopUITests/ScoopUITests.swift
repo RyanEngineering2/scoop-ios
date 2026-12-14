@@ -6,6 +6,8 @@ import XCTest
 final class ScoopUITests: XCTestCase {
     /// A public post with four photos.
     private let post = "https://x.com/perrypumas/status/894001459754180609"
+    /// A four-page work from pixiv's own account.
+    private let work = "https://www.pixiv.net/artworks/152819011"
     /// A page with ordinary linked pictures.
     private let gallery = "https://en.wikipedia.org/wiki/Lighthouse"
 
@@ -20,21 +22,11 @@ final class ScoopUITests: XCTestCase {
     // MARK: - Tests (numbered because they run in name order)
 
     func test1LinkToPhotos() {
-        app.launch()
-        snapshot("home")
-        let field = app.textFields["link"]
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap()
-        field.typeText(post + "\n")
+        saveFour(from: post)
+    }
 
-        let save = app.buttons["save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 40), "The grid didn't open")
-        XCTAssertEqual(save.label, "Save 4 to Photos")
-        sleep(4)  // previews
-        snapshot("grid")
-        save.tap()
-        allowPhotos()
-        waitUntilSaved(save)
+    func test1PixivLinkToPhotos() {
+        saveFour(from: work)
     }
 
     func test2ShareFromSafari() {
@@ -115,8 +107,32 @@ final class ScoopUITests: XCTestCase {
 
     // MARK: - Steps
 
+    /// Types a link to a post with four pictures into the app and saves them.
+    private func saveFour(from link: String) {
+        app.launch()
+        snapshot("home")
+        let field = app.textFields["link"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(link + "\n")
+
+        let save = app.buttons["save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 40), "The grid didn't open")
+        XCTAssertEqual(save.label, "Save 4 to Photos")
+        sleep(4)  // previews
+        snapshot("grid")
+        save.tap()
+        allowPhotos()
+        waitUntilSaved(save)
+    }
+
     private func hold(on address: String) throws {
         openInSafari(address)
+        // X covers the post with "See this post in the app" a few seconds later.
+        for _ in 0..<2 {
+            sleep(4)
+            dismiss(["Close", "close", "Dismiss"])
+        }
         let page = safari.webViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
         snapshot("page")
@@ -169,18 +185,13 @@ final class ScoopUITests: XCTestCase {
             XCUIDevice.shared.system.open(URL(string: address)!)
             XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
             sleep(8)
-            dismissPopUps()
+            dismiss(["Continue", "Not Now"])
             if !safari.buttons["VoiceSearchButton"].exists { break }
-        }
-        // X covers the post with "See this post in the app" a few seconds later.
-        for _ in 0..<2 {
-            sleep(4)
-            dismissPopUps()
         }
     }
 
-    private func dismissPopUps() {
-        for name in ["Continue", "Not Now", "Close", "close", "Dismiss"] {
+    private func dismiss(_ names: [String]) {
+        for name in names {
             let button = safari.buttons[name].firstMatch
             guard button.exists, button.isHittable else { continue }
             button.tap()
@@ -190,10 +201,14 @@ final class ScoopUITests: XCTestCase {
 
     /// Picks Scoop in Safari's share sheet and returns the Save button of the grid that opens.
     private func shareToScoop() -> XCUIElement {
-        openShareSheet()
-        snapshot("share sheet")
         let scoop = safari.cells["Scoop"].firstMatch
-        XCTAssertTrue(scoop.waitForExistence(timeout: 20), "Scoop isn't in the share sheet")
+        // A tap on Share does nothing if Safari's menu is still opening, so it may take another.
+        for _ in 0..<3 where !scoop.exists {
+            openShareSheet()
+            _ = scoop.waitForExistence(timeout: 15)
+        }
+        snapshot("share sheet")
+        XCTAssertTrue(scoop.exists, "Scoop isn't in the share sheet")
         scoop.tap()
         let save = safari.buttons["save"]
         XCTAssertTrue(save.waitForExistence(timeout: 40), "The share button's grid didn't open")
@@ -206,14 +221,14 @@ final class ScoopUITests: XCTestCase {
     }
 
     private func openShareSheet() {
+        let share = safari.buttons.matching(
+            NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
         // Newer Safari keeps Share behind its "More" button.
-        if !safari.buttons["ShareButton"].exists {
+        if !share.exists {
             safari.buttons["More"].firstMatch.tap()
             sleep(2)
             snapshot("Safari's More menu")
         }
-        let share = safari.buttons.matching(
-            NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10), "No Share button in Safari")
         share.tap()
         sleep(3)

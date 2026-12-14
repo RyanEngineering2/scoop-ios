@@ -5,9 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: Simulator tests to run, e.g. "test2ShareFromSafari test6ShareStraightAway". Empty runs them all.
+        default: ""
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -16,6 +20,7 @@ permissions:
 jobs:
   build:
     name: Build unsigned IPA
+    if: github.event_name != 'workflow_dispatch'
     # Intel pool: the arm64 macOS pool is often capacity-constrained. Override with repo variable MACOS_RUNNER.
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 30
@@ -27,7 +32,7 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
 
-      - name: Check the X lookup
+      - name: Check the X and pixiv lookups
         run: bash ci/check/run.sh
 
       # Same script people run on their own Mac, so CI also tests it.
@@ -72,12 +77,14 @@ jobs:
           path: out/Scoop-unsigned.ipa
           retention-days: 30
 
-  # Uses live websites, so a failure here doesn't stop the build above. Look at the screenshots.
+  # Only when started by hand (Actions > iOS build > Run workflow): a full run takes about 30 minutes,
+  # and a private repo's free Mac time is only about 190 minutes a month.
+  # Uses live websites, so a failure can also be the site's. Look at the screenshots.
   simulator:
     name: Try it in a simulator
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
-    timeout-minutes: 60
-    continue-on-error: true
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -108,8 +115,12 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: Build and run the UI tests
+        env:
+          TESTS: ${{ inputs.tests }}
         run: |
-          xcodebuild test \
+          only=()
+          for name in $TESTS; do only+=("-only-testing:ScoopUITests/ScoopUITests/$name"); done
+          xcodebuild test ${only[@]+"${only[@]}"} \
             -project Scoop.xcodeproj -scheme Scoop -destination "id=$UDID" \
             -derivedDataPath build -resultBundlePath out/Scoop.xcresult \
             -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- \

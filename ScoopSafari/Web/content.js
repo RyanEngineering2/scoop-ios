@@ -10,6 +10,7 @@
 
   const HOLD_MS = 450;    // Safari's own menu would appear at about 500
   const MOVE_LIMIT = 10;  // px; further than this is a scroll, not a hold
+  const ANSWER_LIMIT = 90_000;  // ms for one picture; a big original on a slow connection needs a while
   const site = location.hostname.replace(/^www\./, "");
 
   let holdIsOn = false;
@@ -320,9 +321,13 @@
 
         let answer;
         try {
-          answer = await browser.runtime.sendMessage({
-            type: "save", candidates: picture.candidates, page: location.href,
-          });
+          // Safari can drop the answer, which would leave this waiting for good.
+          answer = await Promise.race([
+            browser.runtime.sendMessage({
+              type: "save", candidates: picture.candidates, page: location.href,
+            }),
+            new Promise((resolve) => setTimeout(resolve, ANSWER_LIMIT)),
+          ]);
         } catch (error) {
           answer = { code: "no-app", error: "Scoop's app part didn't answer." };
         }

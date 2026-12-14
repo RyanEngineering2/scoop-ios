@@ -69,6 +69,16 @@ var ScoopFinder = (function () {
       return [url.href.replace(/\/img\/feed_\w+\//, "/img/feed_fullsize/")];
     }
 
+    // pixiv: [/c/540x540_70]/img-master/img/<date>/123_p0_master1200.jpg -> /img-original/img/<date>/123_p0.jpg
+    if (host === "i.pximg.net" &&
+        (match = path.match(/\/(?:img-master|custom-thumb)(\/img\/.+_p\d+)_(?:master|square|custom)1200\.jpg$/))) {
+      // Previews are always JPEGs; only trying tells what the upload was.
+      return [
+        ...["jpg", "png", "gif"].map((f) => `https://i.pximg.net/img-original${match[1]}.${f}`),
+        `https://i.pximg.net/img-master${match[1]}_master1200.jpg`,
+      ];
+    }
+
     // Reddit: preview.redd.it/some-title-v0-abc123.jpg?width=640&... -> i.redd.it/abc123.jpg
     if (host === "preview.redd.it") {
       return [`https://i.redd.it/${path.split("/").pop().split("-").pop()}`];

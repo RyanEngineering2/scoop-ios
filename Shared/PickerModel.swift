@@ -25,7 +25,7 @@ final class PickerModel: ObservableObject {
     /// Set when Photos access is off, which no amount of retrying fixes.
     @Published private(set) var problem: String?
 
-    /// Save an X post's ticked pictures as soon as they're found, without waiting for a tap on Save.
+    /// Save a post's ticked pictures as soon as they're found, without waiting for a tap on Save.
     @Published var savesStraightAway = UserDefaults.standard.bool(forKey: "savesStraightAway") {
         didSet { UserDefaults.standard.set(savesStraightAway, forKey: "savesStraightAway") }
     }
@@ -38,7 +38,7 @@ final class PickerModel: ObservableObject {
         self.offersStraightAway = offersStraightAway
     }
 
-    var canSaveStraightAway: Bool { offersStraightAway && found?.isXPost == true }
+    var canSaveStraightAway: Bool { offersStraightAway && found?.isOnePost == true }
     var pictures: [Picture] { found?.pictures ?? [] }
     var chosen: [Picture] { pictures.filter { selected.contains($0.id) } }
     var failedCount: Int {

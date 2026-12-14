@@ -86,6 +86,8 @@ targets:
             # Safari runs collect.js on the page before the share button opens.
             NSExtensionJavaScriptPreprocessingFile: collect
             NSExtensionActivationRule:
+              # 2: also show Scoop when an app shares something else next to the link, such as a picture.
+              NSExtensionActivationDictionaryVersion: 2
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsWebPageWithMaxCount: 1
               NSExtensionActivationSupportsText: true

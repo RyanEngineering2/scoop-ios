@@ -69,7 +69,7 @@ enum XPost {
             page: page,
             pictures: all,
             note: videos > 0 ? "This post also has video, which Scoop doesn't save." : nil,
-            isXPost: true
+            isOnePost: true
         )
     }
 

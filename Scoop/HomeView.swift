@@ -84,9 +84,9 @@ struct HomeView: View {
 
     private var shareSection: some View {
         Section("2. Use the share button") {
-            step("square.and.arrow.up", "In X or another app, tap Share on a post, then pick Scoop.")
+            step("square.and.arrow.up", "In X, pixiv or another app, tap Share on a post, then pick Scoop.")
             step("ellipsis", "Scoop not in the row? Swipe to the end, tap More, then add it.")
-            step("bolt", "To skip tapping Save, turn on Save X posts straight away when Scoop opens from the share button.")
+            step("bolt", "To skip tapping Save in X and pixiv, turn on Save posts straight away when Scoop opens from the share button.")
         }
     }
 

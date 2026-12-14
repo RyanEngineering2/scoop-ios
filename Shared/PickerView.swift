@@ -99,7 +99,7 @@ struct PickerView: View {
                 Text(failureSummary).font(.footnote).foregroundStyle(.red)
             }
             if model.canSaveStraightAway {
-                Toggle("Save X posts straight away", isOn: $model.savesStraightAway)
+                Toggle("Save posts straight away", isOn: $model.savesStraightAway)
                     .font(.subheadline)
                     .accessibilityIdentifier("straight-away")
                     .padding(.bottom, 4)
