@@ -138,6 +138,9 @@ jobs:
         run: |
           find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM" -type f -newer project.yml \
             -exec sips -g pixelWidth -g pixelHeight -g format {} + | paste - - - - || true
+          # sips doesn't know the size of a video; the number of bytes tells which version it is.
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM" -type f -iname "*.mp4" \
+            -newer project.yml -exec stat -f "video: %z bytes %N" {} + || true
 
       - name: Collect screenshots
         if: always()

@@ -148,10 +148,15 @@ final class ScoopUITests: XCTestCase {
 
     private func hold(on address: String, quality: String? = nil) throws {
         openInSafari(address)
-        // X covers the post with "See this post in the app" a few seconds later.
-        for _ in 0..<2 {
-            sleep(4)
-            dismiss(["Close", "close", "Dismiss"])
+        let isX = address.contains("//x.com/")
+        if isX {
+            // X covers the post with "See this post in the app" after a while. That pop-up can be gone
+            // again by the time it's tapped, which snapshot() survives and tap() doesn't.
+            let close = safari.buttons["Close"].firstMatch
+            if close.waitForExistence(timeout: 30), let shown = try? close.snapshot() {
+                press(CGPoint(x: shown.frame.midX, y: shown.frame.midY), seconds: 0.1)
+                sleep(2)
+            }
         }
         let page = safari.webViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
@@ -167,18 +172,16 @@ final class ScoopUITests: XCTestCase {
             return element.children.lazy.compactMap(firstPicture).first
         }
         var target: CGRect?
-        for _ in 0..<5 {
+        for _ in 0..<5 where !isX {
             target = try firstPicture(in: page.snapshot())
             if target != nil { break }
             safari.swipeUp(velocity: .slow)
             sleep(1)
         }
-        // X hides its pictures from accessibility; its first one sits a third of the way down.
+        // X hides its pictures and videos from accessibility; the first one sits a third of the way down.
         let point = target.map { CGPoint(x: $0.midX, y: $0.midY) }
             ?? CGPoint(x: safari.frame.midX - 40, y: safari.frame.height * 0.4)
-        safari.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: point.x, dy: point.y))
-            .press(forDuration: 1.2)
+        press(point, seconds: 1.2)
         sleep(2)
         snapshot("after holding")
 
@@ -212,6 +215,12 @@ final class ScoopUITests: XCTestCase {
         XCTAssertTrue(finished, "The sheet didn't finish and close")
     }
 
+    private func press(_ point: CGPoint, seconds: TimeInterval) {
+        safari.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x, dy: point.y))
+            .press(forDuration: seconds)
+    }
+
     private func openInSafari(_ address: String) {
         safari.terminate()
         // Safari's welcome cards can swallow the first link, so try again if it's on the start page.
@@ -239,7 +248,7 @@ final class ScoopUITests: XCTestCase {
         // A tap on Share does nothing if Safari's menu is still opening, so it may take another.
         for _ in 0..<3 where !scoop.exists {
             openShareSheet()
-            _ = scoop.waitForExistence(timeout: 15)
+            _ = scoop.waitForExistence(timeout: 40)
         }
         snapshot("share sheet")
         XCTAssertTrue(scoop.exists, "Scoop isn't in the share sheet")
@@ -293,8 +302,8 @@ final class ScoopUITests: XCTestCase {
     private func waitUntilSaved(_ save: XCUIElement) {
         let deadline = Date().addingTimeInterval(90)
         while Date() < deadline {
-            guard save.exists else { return }
-            let label = save.label
+            // Not save.label, which fails the test if the grid closes at that very moment.
+            guard let label = (try? save.snapshot())?.label else { return }
             if label.hasPrefix("Saved") { return snapshot("saved") }
             if label.hasPrefix("Try") { break }
             usleep(300_000)
