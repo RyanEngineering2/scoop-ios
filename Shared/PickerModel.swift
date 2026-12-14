@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Finds the pictures at a link, keeps track of which are ticked, and saves them.
+/// Finds the pictures and videos at a link, keeps track of which are ticked, and saves them.
 @MainActor
 final class PickerModel: ObservableObject {
     enum Phase: Equatable {
@@ -30,9 +30,17 @@ final class PickerModel: ObservableObject {
         didSet { UserDefaults.standard.set(savesStraightAway, forKey: "savesStraightAway") }
     }
 
+    /// Videos are saved at the best quality up to this one, e.g. 720. Nil means the best there is.
+    @Published private(set) var videoQuality: Int? = UserDefaults.standard.object(forKey: "videoQuality") as? Int
+    /// How large each version of each video is, as far as the site says.
+    @Published private(set) var fileSizes: [URL: Int] = [:]
+    /// How much of each video has arrived, from 0 to 1.
+    @Published private(set) var progress: [Picture.ID: Double] = [:]
+
     /// Only the share button offers that. Its settings are its own: the app can't see or change them.
     private let offersStraightAway: Bool
     private var task: Task<Void, Never>?
+    private var downloads: [Int: Task<PictureSaver.Download, Error>] = [:]
 
     init(offersStraightAway: Bool = false) {
         self.offersStraightAway = offersStraightAway
@@ -57,6 +65,7 @@ final class PickerModel: ObservableObject {
                 selected = Set(found.pictures.filter(\.startsSelected).map(\.id))
                 phase = .choosing
                 if canSaveStraightAway && savesStraightAway { save() }
+                await findFileSizes()
             } catch {
                 guard !Task.isCancelled else { return }
                 phase = .failed(error.localizedDescription)
@@ -80,6 +89,58 @@ final class PickerModel: ObservableObject {
         phase = .choosing
     }
 
+    // MARK: - Video quality
+
+    /// The qualities the ticked videos come in, best first. Empty when there's nothing to choose.
+    var qualities: [Int] {
+        let all = Set(chosen.compactMap(\.video).flatMap { $0.versions.compactMap(\.quality) })
+        return all.count > 1 ? all.sorted(by: >) : []
+    }
+
+    /// What the menu lists: nil for the best, then each smaller one.
+    var qualityChoices: [Int?] {
+        [nil] + qualities.dropFirst().map { Optional($0) }
+    }
+
+    /// The one of `qualities` in use. Nil for the best, so that it's also the best for the next video.
+    var chosenQuality: Int? {
+        guard let videoQuality, let best = qualities.first, videoQuality < best else { return nil }
+        return qualities.first { $0 <= videoQuality } ?? qualities.last
+    }
+
+    func choose(quality: Int?) {
+        guard !isSaving, quality != videoQuality else { return }
+        videoQuality = quality
+        UserDefaults.standard.set(quality, forKey: "videoQuality")
+        // A video that was saved at another quality can be saved again at this one.
+        for picture in pictures where picture.video != nil { states[picture.id] = nil }
+        phase = .choosing
+    }
+
+    /// The version of a video that would be saved now.
+    func version(of video: Video) -> Video.Version {
+        video.version(upTo: videoQuality)
+    }
+
+    /// The size of all ticked videos together at a quality, or nil if a site didn't say.
+    func fileSize(at quality: Int?) -> Int? {
+        let sizes = chosen.compactMap(\.video).map { fileSizes[$0.version(upTo: quality).url] }
+        return sizes.contains(nil) ? nil : sizes.compactMap { $0 }.reduce(0, +)
+    }
+
+    private func findFileSizes() async {
+        let page = found?.page
+        let addresses = pictures.compactMap(\.video).flatMap { $0.versions.map(\.url) }.prefix(24)
+        await withTaskGroup(of: (URL, Int?).self) { group in
+            for address in addresses {
+                group.addTask { (address, await PictureSaver.size(of: address, page: page)) }
+            }
+            for await (address, size) in group { fileSizes[address] = size }
+        }
+    }
+
+    // MARK: - Saving
+
     /// Saves what's ticked, in order, so the pictures sit together in Photos the way they were posted.
     func save() {
         guard !isSaving, let page = found?.page else { return }
@@ -100,18 +161,17 @@ final class PickerModel: ObservableObject {
             }
 
             // Download up to three at a time, but add them to Photos one by one in order.
-            var downloads: [Int: Task<PictureSaver.Download, Error>] = [:]
-            defer { downloads.values.forEach { $0.cancel() } }
+            defer { cancelDownloads() }
             var saved = 0
             for index in queue.indices {
                 for next in index..<min(index + 3, queue.count) where downloads[next] == nil {
-                    let candidates = queue[next].candidates
                     states[queue[next].id] = .saving
-                    downloads[next] = Task { try await PictureSaver.download(candidates, page: page) }
+                    downloads[next] = download(queue[next], page: page)
                 }
                 let id = queue[index].id
                 do {
                     let download = try await downloads[index]!.value
+                    try Task.checkCancellation()
                     try await PictureSaver.addToPhotos(download)
                     states[id] = .saved(width: download.width, height: download.height)
                     saved += 1
@@ -119,6 +179,7 @@ final class PickerModel: ObservableObject {
                     states[id] = .failed(error.localizedDescription)
                 }
                 downloads[index] = nil
+                progress[id] = nil
                 if Task.isCancelled { return }
                 phase = .saving(done: index + 1, total: queue.count)
             }
@@ -126,7 +187,33 @@ final class PickerModel: ObservableObject {
         }
     }
 
+    private func download(_ picture: Picture, page: URL) -> Task<PictureSaver.Download, Error> {
+        guard let video = picture.video else {
+            return Task { try await PictureSaver.download(picture.candidates, page: page) }
+        }
+        let id = picture.id
+        let addresses = video.addresses(upTo: videoQuality)
+        progress[id] = 0
+        return Task {
+            try await PictureSaver.download(addresses, page: page, isVideo: true) { [weak self] fraction in
+                Task { @MainActor [weak self] in self?.report(fraction, for: id) }
+            }
+        }
+    }
+
+    /// Progress comes in many times a second; only whole percents are worth redrawing for.
+    private func report(_ fraction: Double, for id: Picture.ID) {
+        guard let shown = progress[id], Int(shown * 100) != Int(fraction * 100) else { return }
+        progress[id] = fraction
+    }
+
+    private func cancelDownloads() {
+        downloads.values.forEach { $0.cancel() }
+        downloads = [:]
+    }
+
     func cancel() {
         task?.cancel()
+        cancelDownloads()
     }
 }

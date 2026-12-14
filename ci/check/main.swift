@@ -15,6 +15,10 @@ func error(of work: () throws -> Void) -> String {
     do { try work(); return "none" } catch { return "\(error)" }
 }
 
+func fails(_ work: () async throws -> Void) async -> Bool {
+    do { try await work(); return false } catch { return true }
+}
+
 // MARK: Links
 
 func id(_ link: String) -> String? { XPost.id(in: URL(string: link)!) }
@@ -44,7 +48,15 @@ func photo(_ name: String, _ format: String = "jpg") -> String {
      "original_info":{"width":4096,"height":2304,"focus_rects":[]}}
     """
 }
-let video = #"{"type":"video","media_url_https":"https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg"}"#
+let still = #""media_url_https":"https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg","original_info":{"width":720,"height":1280}"#
+func file(_ path: String, _ bitrate: Int) -> String {
+    #"{"bitrate":\#(bitrate),"content_type":"video/mp4","url":"https://video.twimg.com/\#(path).mp4"}"#
+}
+let stream = #"{"content_type":"application/x-mpegURL","url":"https://video.twimg.com/a/pl/v.m3u8"}"#
+let files = [stream, file("a/vid/avc1/480x852/b", 950_000), file("a/vid/avc1/720x1280/c", 2_176_000), file("a/vid/320x568/a", 632_000)]
+let video = #"{"type":"video",\#(still),"video_info":{"duration_millis":65200,"variants":[\#(files.joined(separator: ","))]}}"#
+let gif = #"{"type":"animated_gif",\#(still),"video_info":{"variants":[\#(file("tweet_video/g", 0))]}}"#
+let streamOnly = #"{"type":"video",\#(still),"video_info":{"duration_millis":1000,"variants":[\#(stream)]}}"#
 
 let two = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(photo("B-_b", "png"))]"), page: page)
 check("best versions", two.pictures.map(\.candidates[0].absoluteString), [
@@ -60,7 +72,22 @@ check("no note", two.note, nil)
 check("may be saved straight away", two.isOnePost, true)
 
 let mixed = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(video)]"), page: page)
-check("video left out and mentioned", [mixed.pictures.count, mixed.note == nil ? 0 : 1], [1, 1])
+check("photo and video", mixed.pictures.map { $0.video == nil }, [true, false])
+let clip = mixed.pictures[1]
+check("video qualities, best first", clip.video!.versions.map(\.quality), [720, 480, 320])
+check("video size, length and still", "\(clip.pixelWidth!)x\(clip.pixelHeight!) \(clip.video!.seconds!) \(clip.thumbnail!)",
+      "720x1280 65.2 https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v?format=jpg&name=small")
+func names(_ quality: Int?) -> [String] {
+    clip.video!.addresses(upTo: quality).map { $0.deletingPathExtension().lastPathComponent }
+}
+check("best quality first", names(nil), ["c", "b", "a"])
+check("chosen quality, then smaller, then larger", names(480), ["b", "a", "c"])
+check("quality that isn't there: next one down", names(500), ["b", "a", "c"])
+check("everything is larger: the smallest", names(100), ["a", "b", "c"])
+let moving = try XPost.pictures(from: answer(media: "[\(gif)]"), page: page)
+check("GIF is a video of the original's size", moving.pictures.map { $0.video?.versions.first?.quality }, [720])
+let partly = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(streamOnly)]"), page: page)
+check("video without a file is mentioned", [partly.pictures.count, partly.note == nil ? 0 : 1], [1, 1])
 
 let quoting = try XPost.pictures(
     from: answer(media: "[\(photo("AA"))]", quoted: #"{"mediaDetails":[\#(photo("QQ"))]}"#), page: page)
@@ -69,7 +96,7 @@ let onlyQuoted = try XPost.pictures(
     from: answer(media: "null", quoted: #"{"mediaDetails":[\#(photo("QQ"))]}"#), page: page)
 check("ticked when they're all there is", onlyQuoted.pictures.map(\.startsSelected), [true])
 
-check("only video", error { _ = try XPost.pictures(from: answer(media: "[\(video)]"), page: page) }, "onlyVideo")
+check("only video without a file", error { _ = try XPost.pictures(from: answer(media: "[\(streamOnly)]"), page: page) }, "videoUnavailable")
 check("only words", error { _ = try XPost.pictures(from: answer(media: "null"), page: page) }, "noPictures")
 check("restricted", error {
     _ = try XPost.pictures(from: Data(#"{"__typename":"TweetTombstone","tombstone":{}}"#.utf8), page: page)
@@ -109,7 +136,7 @@ check("pixiv pages, originals first", drawing.pictures.map { $0.candidates.map(\
     ["https://i.pximg.net/img-original/img/1_p0.png", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
     ["https://i.pximg.net/img-original/img/1_p1.jpg", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
 ])
-check("pixiv preview", drawing.pictures[0].thumbnail.absoluteString,
+check("pixiv preview", drawing.pictures[0].thumbnail?.absoluteString,
       "https://i.pximg.net/c/540x540_70/img-master/img/1_p0_master1200.jpg")
 check("pixiv downloads name the site", drawing.page.host, "www.pixiv.net")
 check("pixiv may be saved straight away", [drawing.isOnePost, drawing.note == nil], [true, true])
@@ -130,6 +157,15 @@ let collected = FoundPictures(collected: [
 ])
 check("collected page", collected?.pictures.map(\.candidates.count), [2])
 check("a whole page is never saved straight away", collected?.isOnePost, false)
+let collectedVideo = FoundPictures(collected: [
+    "url": "https://e.com/v", "videosLeftOut": 2,
+    "pictures": [["candidates": ["https://e.com/v.mp4"], "seconds": 12.5, "versions": [
+        ["url": "https://e.com/small.mp4", "height": 480], ["url": "https://e.com/v.mp4", "width": 1920, "height": 1080],
+    ]] as [String: Any]],
+])
+check("collected video", collectedVideo?.pictures[0].video?.versions.map(\.quality), [1080, 480])
+check("...without a still", collectedVideo?.pictures[0].thumbnail, nil)
+check("...and the ones left out", collectedVideo?.note?.hasPrefix("2 videos on this page"), true)
 
 if CommandLine.arguments.contains("--live") {
     let link = URL(string: "https://x.com/perrypumas/status/894001459754180609")!
@@ -137,6 +173,22 @@ if CommandLine.arguments.contains("--live") {
     check("live post", live.pictures.count, 4)
     let liveWork = try await PixivWork.lookUp(id: "152819011")
     check("live pixiv work", liveWork.pictures.count, 4)
+
+    // The whole way for a video, except adding it to Photos.
+    let videoLink = URL(string: "https://x.com/i/status/1577855540407197696")!
+    let videoPost = try await XPost.lookUp(id: XPost.id(in: videoLink)!, page: videoLink)
+    check("live photo and video", videoPost.pictures.map { $0.video == nil }, [true, false])
+    let liveVideo = videoPost.pictures[1].video!
+    check("live qualities", liveVideo.versions.map(\.quality), [720, 480, 320])
+    let addresses = liveVideo.addresses(upTo: 480)
+    let expected = await PictureSaver.size(of: addresses[0], page: videoLink)
+    final class Seen: @unchecked Sendable { var fractions: [Double] = [] }
+    let seen = Seen()
+    let saved = try await PictureSaver.download(addresses, page: videoLink, isVideo: true) { seen.fractions.append($0) }
+    check("downloads the chosen size", [saved.width, saved.height], [480, 600])
+    check("file size known beforehand", try FileManager.default.attributesOfItem(atPath: saved.file.path)[.size] as? Int, expected)
+    check("reports progress", (seen.fractions.max() ?? 0) > 0.5, true)
+    check("a web page isn't a video", await fails { _ = try await PictureSaver.download([URL(string: "https://x.com/")!], page: nil, isVideo: true) }, true)
 }
 
 print(failures == 0 ? "All good." : "\(failures) failed.")

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Scoop",
-  "description": "Hold a picture to save every picture in the post, at full size.",
+  "description": "Hold a picture or video to save everything in the post, at full size.",
   "version": "1.0",
   "icons": {
     "48": "icon-48.png",

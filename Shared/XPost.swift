@@ -6,7 +6,7 @@ import JavaScriptCore
 enum XPost {
     enum LookupError: LocalizedError {
         case unavailable
-        case onlyVideo
+        case videoUnavailable
         case noPictures
         case server(Int)
 
@@ -15,10 +15,10 @@ enum XPost {
             case .unavailable:
                 "X won't show this post without signing in (it may be private, age-restricted or deleted). "
                     + "If you can see it in Safari, hold a picture there instead."
-            case .onlyVideo:
-                "This post only has video, and Scoop saves pictures."
+            case .videoUnavailable:
+                "X doesn't hand out this post's video."
             case .noPictures:
-                "This post has no pictures."
+                "This post has no pictures or videos."
             case .server(let code):
                 "X didn't answer properly (error \(code)). Try again in a moment."
             }
@@ -58,17 +58,17 @@ enum XPost {
         }
         let media = post.mediaDetails ?? []
         let own = media.compactMap { $0.picture(selected: true) }
-        // Pictures in the post it quotes are offered too. They're only ticked when they're all there is.
+        // What's in the post it quotes is offered too, but only ticked when that's all there is.
         let quoted = (post.quoted_tweet?.mediaDetails ?? []).compactMap { $0.picture(selected: own.isEmpty) }
-        let videos = media.filter { $0.type != "photo" }.count
+        let left = media.count - own.count
 
         let all = own + quoted
-        guard !all.isEmpty else { throw videos > 0 ? LookupError.onlyVideo : LookupError.noPictures }
+        guard !all.isEmpty else { throw left > 0 ? LookupError.videoUnavailable : LookupError.noPictures }
         return FoundPictures(
             title: post.user.map { "\($0.name) (@\($0.screen_name))" } ?? "X post",
             page: page,
             pictures: all,
-            note: videos > 0 ? "This post also has video, which Scoop doesn't save." : nil,
+            note: left > 0 ? "X doesn't hand out one of this post's videos." : nil,
             isOnePost: true
         )
     }
@@ -103,16 +103,39 @@ enum XPost {
             var height: Int
         }
 
+        struct VideoInfo: Decodable {
+            struct File: Decodable {
+                var url: URL
+                var content_type: String
+                var bitrate: Int?
+            }
+
+            var duration_millis: Double?
+            var variants: [File]
+        }
+
         var type: String
+        /// The picture itself, or a still from the video.
         var media_url_https: URL
         var original_info: Size?
+        /// Set for videos and for what X calls GIFs, which are short videos too.
+        var video_info: VideoInfo?
 
         /// X keeps several sizes of each picture and picks one by name; "orig" is the upload itself.
         func picture(selected: Bool) -> Picture? {
-            guard type == "photo" else { return nil }
             let format = media_url_https.pathExtension.isEmpty ? "jpg" : media_url_https.pathExtension
             let base = media_url_https.deletingPathExtension().absoluteString
             func sized(_ name: String) -> URL { URL(string: "\(base)?format=\(format)&name=\(name)")! }
+
+            if let video_info {
+                return Picture(
+                    versions: versions(of: video_info),
+                    seconds: video_info.duration_millis.map { $0 / 1000 },
+                    thumbnail: sized("small"),
+                    startsSelected: selected
+                )
+            }
+            guard type == "photo" else { return nil }
             return Picture(
                 candidates: [sized("orig"), sized("4096x4096"), sized("large")],
                 thumbnail: sized("small"),
@@ -120,6 +143,31 @@ enum XPost {
                 pixelHeight: original_info?.height,
                 startsSelected: selected
             )
+        }
+
+        /// The MP4 files, one for each quality. (The rest is for streaming.)
+        private func versions(of info: VideoInfo) -> [Video.Version] {
+            let files = info.variants
+                .filter { $0.content_type == "video/mp4" }
+                .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
+            var versions: [Video.Version] = []
+            for file in files {
+                let size = Self.size(in: file.url) ?? original_info
+                let version = Video.Version(url: file.url, width: size?.width, height: size?.height)
+                if !versions.contains(where: { $0.quality == version.quality }) { versions.append(version) }
+            }
+            return versions
+        }
+
+        /// X puts the size in the address: https://video.twimg.com/…/vid/avc1/1280x720/name.mp4
+        private static func size(in url: URL) -> Size? {
+            for part in url.pathComponents {
+                let sides = part.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }
+                if sides.count == 2, let width = sides[0], let height = sides[1] {
+                    return Size(width: width, height: height)
+                }
+            }
+            return nil
         }
     }
 }

@@ -52,7 +52,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: Scoop
             CFBundleURLSchemes: [scoop]
-        NSPhotoLibraryAddUsageDescription: &photos Scoop adds the pictures you pick to Photos. It can't see the photos you already have.
+        NSPhotoLibraryAddUsageDescription: &photos Scoop adds the pictures and videos you pick to Photos. It can't see the photos you already have.
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
@@ -106,7 +106,11 @@ targets:
       - path: ScoopSafari
         excludes:
           - "Web/**"
+      # Only what's needed to look up posts and save: this part has no screens.
+      - path: Shared/Picture.swift
       - path: Shared/PictureSaver.swift
+      - path: Shared/PixivWork.swift
+      - path: Shared/XPost.swift
       # These all land at the top of the extension, next to each other, where manifest.json expects them.
       - path: ScoopSafari/Web
         buildPhase: resources

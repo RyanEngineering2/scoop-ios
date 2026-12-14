@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The grid of pictures with ticks and one Save button. Used by the app and the share button.
+/// The grid of pictures and videos with ticks and one Save button. Used by the app and the share button.
 struct PickerView: View {
     @ObservedObject var model: PickerModel
     /// Called when the person closes the grid, or shortly after everything was saved.
@@ -48,20 +48,19 @@ struct PickerView: View {
     }
 
     private var title: String {
-        switch model.pictures.count {
-        case 0: "Scoop"
-        case 1: "1 Picture"
-        case let count: "\(count) Pictures"
-        }
+        let count = model.pictures.count
+        let videos = model.pictures.filter { $0.video != nil }.count
+        let kind = videos == 0 ? "Picture" : videos == count ? "Video" : "Item"
+        return count == 0 ? "Scoop" : "\(count) \(kind)\(count == 1 ? "" : "s")"
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .finding:
-            ProgressView("Finding pictures…")
+            ProgressView("Looking for pictures and videos…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
-            ContentUnavailableView("No Pictures", systemImage: "photo.badge.exclamationmark", description: Text(message))
+            ContentUnavailableView("Nothing to Save", systemImage: "photo.badge.exclamationmark", description: Text(message))
         default:
             grid
         }
@@ -75,7 +74,9 @@ struct PickerView: View {
                         picture: picture,
                         page: model.found?.page,
                         isSelected: model.selected.contains(picture.id),
-                        state: model.states[picture.id]
+                        state: model.states[picture.id],
+                        progress: model.progress[picture.id],
+                        version: picture.video.map { model.version(of: $0) }
                     ) {
                         model.toggle(picture)
                     }
@@ -98,6 +99,7 @@ struct PickerView: View {
             } else if case .finished = model.phase, model.failedCount > 0 {
                 Text(failureSummary).font(.footnote).foregroundStyle(.red)
             }
+            if !model.qualities.isEmpty { qualityPicker }
             if model.canSaveStraightAway {
                 Toggle("Save posts straight away", isOn: $model.savesStraightAway)
                     .font(.subheadline)
@@ -116,6 +118,38 @@ struct PickerView: View {
         .multilineTextAlignment(.center)
         .padding()
         .background(.bar)
+    }
+
+    private var qualityPicker: some View {
+        HStack {
+            Text("Video quality")
+            Spacer()
+            Picker("Video quality", selection: Binding(
+                get: { model.chosenQuality },
+                set: { model.choose(quality: $0) }
+            )) {
+                ForEach(model.qualityChoices, id: \.self) { quality in
+                    Text(verbatim: label(for: quality)).tag(quality)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityIdentifier("quality")
+        }
+        .font(.subheadline)
+        .disabled(model.isSaving)
+    }
+
+    /// "Best (1080p) · 24 MB", "480p · 5 MB"
+    private func label(for quality: Int?) -> String {
+        var name = "Best"
+        if let quality {
+            name = "\(quality)p"
+        } else if let best = model.qualities.first {
+            name = "Best (\(best)p)"
+        }
+        guard let size = model.fileSize(at: quality) else { return name }
+        return "\(name) · \(Int64(size).formatted(.byteCount(style: .file)))"
     }
 
     @ViewBuilder private var saveLabel: some View {
@@ -139,7 +173,7 @@ struct PickerView: View {
             if case .failed(let reason) = model.states[picture.id] { reason } else { nil }
         }.first ?? ""
         let count = model.failedCount
-        return "\(count) \(count == 1 ? "picture wasn't" : "pictures weren't") saved. \(reason)"
+        return "\(count) \(count == 1 ? "wasn't" : "weren't") saved. \(reason)"
     }
 }
 
@@ -152,6 +186,10 @@ private struct PictureTile: View {
     var page: URL?
     var isSelected: Bool
     var state: PickerModel.SaveState?
+    /// How much of a video has arrived, while it's being saved.
+    var progress: Double?
+    /// For a video: the version that would be saved.
+    var version: Video.Version?
     var toggle: () -> Void
 
     @State private var image: UIImage?
@@ -165,28 +203,41 @@ private struct PictureTile: View {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFill()
                     } else if failed {
-                        Image(systemName: "photo").foregroundStyle(.secondary)
+                        Image(systemName: picture.video == nil ? "photo" : "film").foregroundStyle(.secondary)
                     }
                 }
                 .clipped()
                 .opacity(isSelected ? 1 : 0.45)
                 .overlay(alignment: .topTrailing) { badge.padding(6) }
+                .overlay(alignment: .topLeading) { videoLabel.padding(5) }
                 .overlay(alignment: .bottomLeading) { sizeLabel.padding(5) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(picture.altText.isEmpty ? "Picture" : picture.altText)
+        .accessibilityLabel(spokenName)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: picture.thumbnail) {
-            image = await Thumbnails.shared.image(for: picture.thumbnail, page: page)
+            if let thumbnail = picture.thumbnail {
+                image = await Thumbnails.shared.image(for: thumbnail, page: page)
+            }
             failed = image == nil
         }
+    }
+
+    private var spokenName: String {
+        let kind = picture.video == nil ? "Picture" : "Video"
+        if picture.altText.isEmpty { return kind }
+        return picture.video == nil ? picture.altText : "\(kind), \(picture.altText)"
     }
 
     @ViewBuilder private var badge: some View {
         switch state {
         case .saving:
-            ProgressView().tint(.white).padding(5).background(.black.opacity(0.55), in: Circle())
+            if let progress {
+                caption(Text(verbatim: "\(Int(progress * 100))%"))
+            } else {
+                ProgressView().tint(.white).padding(5).background(.black.opacity(0.55), in: Circle())
+            }
         case .saved:
             symbol("checkmark.circle.fill", .green)
         case .failed:
@@ -206,18 +257,33 @@ private struct PictureTile: View {
 
     /// The original's size if the site says, then the real size of what was saved.
     @ViewBuilder private var sizeLabel: some View {
-        if let size = pixelSize {
-            Text(verbatim: "\(size.0) × \(size.1)")
-                .font(.caption2.weight(.medium).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+        if let size = pixelSize { caption(Text(verbatim: "\(size.0) × \(size.1)")) }
+    }
+
+    /// Marks a video, with its length if the site says.
+    @ViewBuilder private var videoLabel: some View {
+        if let video = picture.video {
+            caption(HStack(spacing: 3) {
+                Image(systemName: "play.fill")
+                if let seconds = video.seconds {
+                    Text(verbatim: Duration.seconds(seconds.rounded()).formatted(.time(pattern: .minuteSecond)))
+                }
+            })
         }
+    }
+
+    private func caption(_ content: some View) -> some View {
+        content
+            .font(.caption2.weight(.medium).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
     }
 
     private var pixelSize: (Int, Int)? {
         if case .saved(let width, let height) = state { return (width, height) }
+        if let width = version?.width, let height = version?.height { return (width, height) }
         if let width = picture.pixelWidth, let height = picture.pixelHeight { return (width, height) }
         return nil
     }

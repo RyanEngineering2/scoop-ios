@@ -153,16 +153,24 @@ window.checks = (async () => {
   sheet().querySelector(".top button").click();
   check("Cancel closes", sheet() ?? null, null);
 
-  // An answer that never comes. The real limit is 90 seconds, so make that one timer short.
-  await touch(document.getElementById("glass-img"));
+  // Answers that never come. The real limit is 15 seconds, so make that one timer short.
   const setTimer = window.setTimeout;
-  window.setTimeout = (work, ms, ...rest) => setTimer(work, ms === 90_000 ? 100 : ms, ...rest);
-  window.saveDelay = 100_000_000;
+  window.setTimeout = (work, ms, ...rest) => setTimer(work, ms === 15_000 ? 60 : ms, ...rest);
+  await touch(document.getElementById("glass-img"));
+  let before = window.sent.length;
+  window.loseAnswers = 2;
   sheet().querySelector(".save").click();
-  await wait(300);
+  await wait(700);
+  check("Two lost answers: still saved, and only once each", [text(".message"), window.sent.length - before], ["Saved 2 pictures to Photos.", 2]);
+  await wait(1600);
+
+  await touch(document.getElementById("glass-img"));
+  window.loseAnswers = 1000;
+  sheet().querySelector(".save").click();
+  await wait(700);
+  window.loseAnswers = 0;
   window.setTimeout = setTimer;
-  delete window.saveDelay;
-  check("No answer: says so and stops waiting", text(".message").startsWith("Scoop's app part didn't answer."), true);
+  check("No answer at all: says so and stops waiting", text(".message").startsWith("Scoop's app part didn't answer."), true);
   check("...and can be tried again", [text(".save"), sheet().querySelector(".save").disabled], ["Save 2 to Photos", false]);
   sheet().querySelector(".top button").click();
 
@@ -171,8 +179,110 @@ window.checks = (async () => {
   sheet().querySelector(".top button").click();
 
   window.pressToolbarButton();
-  check("Toolbar button shows the whole page", [text("strong"), sheet().querySelector(".scope")], ["11 pictures", null]);
+  check("Toolbar button shows the whole page", [text("strong"), sheet().querySelectorAll(".scope button").length], ["11 pictures", 0]);
   sheet().querySelector(".top button").click();
+
+  // ---- Videos ----
+  const clips = document.createElement("article");
+  clips.innerHTML = `
+    <video id="clip" style="width:200px;height:150px" preload="none" poster="/ScoopSafari/Web/icon-256.png?poster" title="A clip">
+      <source src="/clips/a.m3u8" type="application/x-mpegURL">
+      <source src="/clips/a-small.mp4" type="video/mp4" label="480p">
+      <source src="/clips/a-1920x1080.mp4" type="video/mp4">
+      <source src="/clips/a.webm" type="video/webm" size="2160">
+      <source src="/clips/a-720p.mp4" type="video/mp4">
+    </video>
+    <video id="stream" style="width:200px;height:150px" preload="none" src="/clips/b.m3u8"></video>`;
+  document.body.prepend(clips);
+  window.scrollTo(0, 0);
+  const clip = document.getElementById("clip");
+  const file = (name) => `${location.origin}/clips/${name}`;
+  const [found] = ScoopFinder.picturesIn(clips);
+  check("Video: every file that can be saved, best first", found.versions, [
+    { url: file("a-1920x1080.mp4"), width: 1920, height: 1080 },
+    { url: file("a-720p.mp4"), height: 720 },
+    { url: file("a-small.mp4"), height: 480 },
+  ]);
+  check("...with its still and name", [found.thumb, found.alt], [local("icon-256.png?poster"), "A clip"]);
+  check("Streamed video is counted, not offered", [ScoopFinder.picturesIn(clips).length, ScoopFinder.videosLeftOut(clips)], [1, 1]);
+  check("Share button gets both", [ScoopFinder.collect().pictures.length, ScoopFinder.collect().videosLeftOut], [12, 1]);
+  check("Size in an address", [ScoopFinder.videoQuality({ width: 720, height: 1280 }), ScoopFinder.videoQuality({})], [720, 0]);
+
+  await touch(clip);
+  await wait(60);
+  const menu = () => sheet().querySelector(".quality select");
+  check("Holding a video opens it", [text("strong"), text(".save")], ["1 video", "Save 1 to Photos"]);
+  check("Says that the other can't be saved", text(".message").startsWith("A video here can't be saved"), true);
+  check("Quality menu, with sizes", [...menu().options].map((option) => option.textContent), ["Best (1080p) · 24 MB", "720p · 3.2 MB", "480p · 3.2 MB"]);
+  check("Starts at the best", tiles()[0].querySelector(".size").textContent, "1920 × 1080");
+  menu().value = "720";
+  menu().dispatchEvent(new Event("change"));
+  await wait(20);
+  before = window.sent.length;
+  sheet().querySelector(".save").click();
+  await wait(30);
+  check("Shows how far it is", text(".save"), "Saving 1 of 1 · 42%");
+  await wait(200);
+  check("Saves the chosen quality, then smaller, then larger", window.sent[before].candidates, [file("a-720p.mp4"), file("a-small.mp4"), file("a-1920x1080.mp4")]);
+  check("...as a video", [window.sent[before].isVideo, text(".message")], [true, "Saved 1 video to Photos."]);
+  await wait(1600);
+
+  await touch(clip);
+  check("Remembers the quality", menu().value, "720");
+  window.keepSaving = true;
+  sheet().querySelector(".save").click();
+  await wait(100);
+  sheet().querySelector(".top button").click();
+  await wait(60);
+  window.keepSaving = false;
+  check("Cancel stops a save that's under way", [window.cancelled.length, sheet() ?? null], [1, null]);
+
+  await touch(clip);
+  window.keepRestarting = 1;
+  sheet().querySelector(".save").click();
+  await wait(700);
+  window.keepRestarting = 0;
+  check("Gives up on a save that keeps starting over", [text(".message").startsWith("The download kept getting cut off."), window.cancelled.length], [true, 2]);
+  sheet().querySelector(".top button").click();
+
+  const still = document.createElement("img");
+  still.style.cssText = "width:200px;height:150px";
+  still.src = "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg";
+  clips.append(still);
+  check("X's still of a video isn't a picture", [ScoopFinder.picturesIn(clips).length, ScoopFinder.hasVideo(clips)], [1, true]);
+  await touch(still);
+  check("...but can be held", sheet() != null, true);
+  sheet()?.querySelector(".top button").click();
+  still.remove();
+
+  await touch(document.getElementById("stream"));
+  check("Holding a streamed video says so", text(".message").startsWith("A video here can't be saved"), true);
+  sheet().querySelector(".top button").click();
+  await browser.storage.local.set({ videoQuality: null });
+
+  // As on X, where only the app part can tell where the video is.
+  const realLink = ScoopFinder.postLink;
+  ScoopFinder.postLink = () => "https://x.com/i/status/5";
+  window.looksUp = { ok: true, note: "", pictures: [
+    { candidates: [file("x-1280x720.mp4"), file("x-640x360.mp4")], thumb: local("icon-128.png?still"), alt: "", ticked: true, seconds: 65.2,
+      versions: [{ url: file("x-1280x720.mp4"), width: 1280, height: 720 }, { url: file("x-640x360.mp4"), width: 640, height: 360 }] },
+    { candidates: [local("icon-512.png?quoted")], thumb: local("icon-128.png?quoted"), alt: "", ticked: false },
+  ] };
+  await touch(document.getElementById("stream"));
+  await wait(80);
+  check("Looks the post up", window.lookedUp, ["https://x.com/i/status/5"]);
+  check("...and shows what's in it", [text("strong"), text(".save"), text(".message")], ["2 items", "Save 1 to Photos", ""]);
+  check("...next to the whole page", [...sheet().querySelectorAll(".scope button")].map((button) => button.textContent), ["This post (2)", "Whole page (14)"]);
+  check("Length of the video", tiles()[0].querySelector(".length").textContent.endsWith("1:05"), true);
+  sheet().querySelector(".top button").click();
+
+  window.looksUp = null;
+  await touch(clip);
+  await wait(80);
+  check("Post that can't be looked up: the page's own list stays", [text("strong"), text(".message").startsWith("The site didn't hand out")], ["1 video", true]);
+  sheet().querySelector(".top button").click();
+  ScoopFinder.postLink = realLink;
+  clips.remove();
 
   await browser.storage.local.set({ offSites: [location.hostname] });
   await wait(20);

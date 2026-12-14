@@ -62,7 +62,7 @@ struct HomeView: View {
             if let linkProblem {
                 Text(linkProblem).foregroundStyle(.red)
             } else {
-                Text("Every picture is saved at the largest size the site has.")
+                Text("Pictures are saved at the largest size the site has. For videos you can pick the quality.")
             }
         }
     }
@@ -94,7 +94,7 @@ struct HomeView: View {
         Section {
             step("gearshape", "Open Settings › Apps › Safari › Extensions › Scoop.")
             step("switch.2", "Turn on Allow Extension, then set All Websites to Allow.")
-            step("hand.tap", "In Safari, hold a picture to see the whole post's pictures.")
+            step("hand.tap", "In Safari, hold a picture or video to see everything in the post.")
         } header: {
             Text("3. Turn on hold-tap in Safari")
         } footer: {

@@ -35,6 +35,11 @@ jobs:
       - name: Check the X and pixiv lookups
         run: bash ci/check/run.sh
 
+      # Uses X and pixiv themselves, so a failure doesn't stop the build.
+      - name: Try real posts
+        continue-on-error: true
+        run: bash ci/check/run.sh --live
+
       # Same script people run on their own Mac, so CI also tests it.
       - name: Set up project with scripts/mac-setup.sh
         env:

@@ -79,11 +79,20 @@
     shadow.innerHTML = [1, 2].map((n) =>
       `<img style="width:150px;height:150px" src="/ScoopSafari/Web/icon-512.png?s${n}" alt="Shadow ${n}">`).join("");
 
-    // Stand-in for Safari's extension API. window.failNext = {...} makes the next save fail.
+    // Stand-in for Safari's extension API and the app part behind it. A save is answered with
+    // "still going" once and then with the result.
+    //   window.failNext = {...}     the next save fails
+    //   window.loseAnswers = 1      that many answers never come
+    //   window.keepRestarting = 1   the app part keeps being stopped and starting over
+    //   window.looksUp = {...}      the answer to looking up a post
     const stored = {};
     const changed = [];
     const messages = [];
-    window.sent = [];
+    window.sent = [];       // one entry for each save that was started
+    window.lookedUp = [];
+    window.cancelled = [];
+    window.loseAnswers = 0;
+    const started = new Set();
     window.browser = {
       storage: {
         local: {
@@ -95,8 +104,29 @@
       runtime: {
         onMessage: { addListener: (f) => messages.push(f) },
         sendMessage: async (message) => {
-          window.sent.push(message);
-          await new Promise((done) => setTimeout(done, window.saveDelay ?? 60));
+          await new Promise((done) => setTimeout(done, 20));
+          if (message.type === "sizes") {
+            return { ok: true, sizes: Object.fromEntries(message.urls.map((url) => [url, /1080/.test(url) ? 24_000_000 : 3_210_000])) };
+          }
+          if (message.type === "look-up") {
+            window.lookedUp.push(message.link);
+            return window.looksUp || { code: "look-up", error: "No." };
+          }
+          if (message.type === "cancel") {
+            window.cancelled.push(message.job);
+            return { ok: true };
+          }
+          const isFirst = !started.has(message.job);
+          if (isFirst) {
+            started.add(message.job);
+            window.sent.push(message);
+          }
+          if (window.loseAnswers > 0) {
+            window.loseAnswers -= 1;
+            return new Promise(() => {});
+          }
+          if (window.keepRestarting) return { saving: true, progress: (window.keepRestarting *= 0.5) };
+          if (isFirst || window.keepSaving) return { saving: true, progress: 0.42 };
           const failure = window.failNext;
           window.failNext = null;
           return failure || { ok: true, width: 2048, height: 1536 };

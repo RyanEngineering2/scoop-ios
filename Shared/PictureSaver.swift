@@ -1,13 +1,16 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import Photos
 import UniformTypeIdentifiers
 
-/// Downloads the largest version of a picture and adds it to Photos, keeping the original file.
+/// Downloads a picture or video and adds it to Photos, keeping the original file.
 enum PictureSaver {
     enum SaveError: LocalizedError {
         case photosDenied
         case notAPicture
+        case notAVideo
+        case videoRefused
         case server(Int)
 
         var errorDescription: String? {
@@ -16,6 +19,10 @@ enum PictureSaver {
                 "Scoop isn't allowed to add to Photos. Turn it on in Settings › Privacy & Security › Photos › Scoop."
             case .notAPicture:
                 "The site sent something that isn't a picture."
+            case .notAVideo:
+                "The site sent a kind of video that iPhones can't save."
+            case .videoRefused:
+                "Photos didn't accept this video."
             case .server(let code):
                 "The site refused the download (error \(code))."
             }
@@ -28,6 +35,7 @@ enum PictureSaver {
         var width: Int
         var height: Int
         var name: String
+        var isVideo = false
     }
 
     static func askForPhotos() async throws {
@@ -59,12 +67,16 @@ enum PictureSaver {
 
     /// Tries each candidate in order. A hiccup (timeout, busy server) gets a second try first,
     /// so one bad moment doesn't quietly give you a smaller version.
-    static func download(_ candidates: [URL], page: URL?) async throws -> Download {
+    ///
+    /// - Parameter progress: called with how much of the current file has arrived, from 0 to 1.
+    static func download(
+        _ candidates: [URL], page: URL?, isVideo: Bool = false, progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> Download {
         var firstError: Error?
         for url in candidates {
             for attempt in 0..<2 {
                 do {
-                    return try await fetch(url, page: page)
+                    return try await fetch(url, page: page, isVideo: isVideo, progress: progress)
                 } catch {
                     try Task.checkCancellation()
                     firstError = firstError ?? error
@@ -73,7 +85,7 @@ enum PictureSaver {
                 }
             }
         }
-        throw firstError ?? SaveError.notAPicture
+        throw firstError ?? (isVideo ? SaveError.notAVideo : SaveError.notAPicture)
     }
 
     private static func isTemporary(_ error: Error) -> Bool {
@@ -81,11 +93,42 @@ enum PictureSaver {
         return error is URLError
     }
 
-    private static func fetch(_ url: URL, page: URL?) async throws -> Download {
-        let (temporary, response) = try await session.download(for: request(for: url, page: page))
+    /// How large a file is, if the site says.
+    static func size(of url: URL, page: URL?) async -> Int? {
+        var question = request(for: url, page: page)
+        question.httpMethod = "HEAD"
+        guard let (_, response) = try? await session.data(for: question),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              response.expectedContentLength > 0 else { return nil }
+        return Int(response.expectedContentLength)
+    }
+
+    /// Passes on how far a download is. URLSession's async calls only offer that through the task itself.
+    private final class ProgressWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let report: @Sendable (Double) -> Void
+        private var observation: NSKeyValueObservation?
+
+        init(_ report: @escaping @Sendable (Double) -> Void) {
+            self.report = report
+        }
+
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            let report = self.report
+            observation = task.progress.observe(\.fractionCompleted) { progress, _ in
+                report(progress.fractionCompleted)
+            }
+        }
+    }
+
+    private static func fetch(
+        _ url: URL, page: URL?, isVideo: Bool, progress: (@Sendable (Double) -> Void)?
+    ) async throws -> Download {
+        let (temporary, response) = try await session.download(
+            for: request(for: url, page: page), delegate: progress.map { ProgressWatcher($0) })
         defer { try? FileManager.default.removeItem(at: temporary) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw SaveError.server(status) }
+        if isVideo { return try await readVideo(temporary, from: url, mimeType: response.mimeType) }
 
         // Trust the file itself, not its name, for what kind of picture it is.
         guard let source = CGImageSourceCreateWithURL(temporary as CFURL, nil),
@@ -97,13 +140,46 @@ enum PictureSaver {
               width > 2, height > 2
         else { throw SaveError.notAPicture }
 
-        let stem = url.deletingPathExtension().lastPathComponent
-        let name = (stem.isEmpty || stem == "/" ? "Picture" : String(stem.prefix(80)))
-            + "." + (type.preferredFilenameExtension ?? "jpg")
-        let file = FileManager.default.temporaryDirectory
-            .appending(path: UUID().uuidString + "." + (type.preferredFilenameExtension ?? "jpg"))
+        let fileExtension = type.preferredFilenameExtension ?? "jpg"
+        let file = try keep(temporary, as: fileExtension)
+        return Download(
+            file: file, type: type, width: width, height: height,
+            name: name(for: url, fallback: "Picture", fileExtension: fileExtension))
+    }
+
+    private static func readVideo(_ temporary: URL, from url: URL, mimeType: String?) async throws -> Download {
+        // Going by the site's own description first; many video addresses don't end in .mp4.
+        let type = [mimeType.flatMap { UTType(mimeType: $0) }, UTType(filenameExtension: url.pathExtension)]
+            .compactMap { $0 }
+            .first { $0.conforms(to: .movie) } ?? .mpeg4Movie
+        let fileExtension = type.preferredFilenameExtension ?? "mp4"
+        // AVFoundation needs the right ending to open a file.
+        let file = try keep(temporary, as: fileExtension)
+        do {
+            guard let track = try await AVURLAsset(url: file).loadTracks(withMediaType: .video).first else {
+                throw SaveError.notAVideo
+            }
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let shown = CGRect(origin: .zero, size: size).applying(transform)  // phones store portrait video on its side
+            return Download(
+                file: file, type: type, width: Int(shown.width.rounded()), height: Int(shown.height.rounded()),
+                name: name(for: url, fallback: "Video", fileExtension: fileExtension), isVideo: true)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw SaveError.notAVideo
+        }
+    }
+
+    /// Moves a finished download out of the way of the system's own clean-up.
+    private static func keep(_ temporary: URL, as fileExtension: String) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + fileExtension)
         try FileManager.default.moveItem(at: temporary, to: file)
-        return Download(file: file, type: type, width: width, height: height, name: name)
+        return file
+    }
+
+    private static func name(for url: URL, fallback: String, fileExtension: String) -> String {
+        let stem = url.deletingPathExtension().lastPathComponent
+        return (stem.isEmpty || stem == "/" ? fallback : String(stem.prefix(80))) + "." + fileExtension
     }
 
     // MARK: - Photos
@@ -112,21 +188,24 @@ enum PictureSaver {
     static func addToPhotos(_ download: Download) async throws {
         defer { try? FileManager.default.removeItem(at: download.file) }
         do {
-            try await add(download.file, type: download.type, name: download.name)
+            try await add(download.file, type: download.type, name: download.name, isVideo: download.isVideo)
         } catch {
+            if download.isVideo { throw SaveError.videoRefused }
             guard ![UTType.jpeg, .png, .heic, .gif].contains(download.type),
                   let converted = convert(download) else { throw error }
             defer { try? FileManager.default.removeItem(at: converted.file) }
-            try await add(converted.file, type: converted.type, name: converted.name)
+            try await add(converted.file, type: converted.type, name: converted.name, isVideo: false)
         }
     }
 
-    private static func add(_ file: URL, type: UTType, name: String) async throws {
+    private static func add(_ file: URL, type: UTType, name: String, isVideo: Bool) async throws {
         try await PHPhotoLibrary.shared().performChanges {
             let options = PHAssetResourceCreationOptions()
             options.originalFilename = name
             options.uniformTypeIdentifier = type.identifier
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: options)
+            // Saves needing twice the space for a long video.
+            options.shouldMoveFile = isVideo
+            PHAssetCreationRequest.forAsset().addResource(with: isVideo ? .video : .photo, fileURL: file, options: options)
         }
     }
 

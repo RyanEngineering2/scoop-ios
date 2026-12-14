@@ -1,6 +1,6 @@
-// Hold a picture -> a sheet with every picture in the post (or page) -> one Save button.
-// Finding the pictures is collect.js's job; downloading and adding to Photos is done by
-// SafariWebExtensionHandler.swift, one picture per message so the sheet can show progress.
+// Hold a picture or video -> a sheet with everything in the post (or page) -> one Save button.
+// Finding the pictures is collect.js's job; looking posts up, downloading and adding to Photos
+// is done by SafariWebExtensionHandler.swift. "Pictures" below means videos too.
 
 (() => {
   "use strict";
@@ -10,10 +10,13 @@
 
   const HOLD_MS = 450;    // Safari's own menu would appear at about 500
   const MOVE_LIMIT = 10;  // px; further than this is a scroll, not a hold
-  const ANSWER_LIMIT = 90_000;  // ms for one picture; a big original on a slow connection needs a while
+  const ANSWER_LIMIT = 15_000;  // ms; the app part answers a save about once a second, done or not
+  const STUCK_LIMIT = 180_000;  // ms without any progress; downloads that stall fail by themselves before that
+  const NO_ANSWER = { code: "no-app", error: "Scoop's app part didn't answer." };
   const site = location.hostname.replace(/^www\./, "");
 
   let holdIsOn = false;
+  let videoLimit = null;  // the largest quality to save videos at, e.g. 720; null is the best there is
   let hold = null;   // { x, y, timer, fired } while a finger is down on a picture
   let sheet = null;
 
@@ -23,7 +26,8 @@
     let offSites = [];
     try {
       offSites = (await browser.storage.local.get("offSites")).offSites || [];
-    } catch (error) { /* keep the default, on */ }
+      videoLimit = (await browser.storage.local.get("videoQuality")).videoQuality || null;
+    } catch (error) { /* keep the defaults */ }
     holdIsOn = !offSites.includes(site);
     document.documentElement.toggleAttribute("data-scoop-hold", holdIsOn);
   }
@@ -59,8 +63,8 @@
   }, { rootMargin: "300px" });
 
   function watchImages(root) {
-    if (root.tagName === "IMG") nearScreen.observe(root);
-    else root.querySelectorAll?.("img").forEach((image) => nearScreen.observe(image));
+    if (root.tagName === "IMG" || root.tagName === "VIDEO") nearScreen.observe(root);
+    else root.querySelectorAll?.("img, video").forEach((image) => nearScreen.observe(image));
   }
 
   watchImages(document);
@@ -106,10 +110,80 @@
 
   document.addEventListener("touchcancel", forgetHold, { capture: true, passive: true });
 
-  // The toolbar button's "Show pictures on this page".
+  // The toolbar button's "Show everything on this page".
   browser.runtime.onMessage.addListener((message) => {
     if (message?.type === "show-page" && !sheet) openSheet(null);
   });
+
+  // ---- Talking to the app part ------------------------------------------------------------
+
+  // Safari can drop an answer, which would otherwise leave this waiting for good.
+  async function ask(message) {
+    try {
+      const answer = await Promise.race([
+        browser.runtime.sendMessage({ ...message, page: location.href }),
+        new Promise((resolve) => setTimeout(resolve, ANSWER_LIMIT)),
+      ]);
+      return answer || NO_ANSWER;
+    } catch (error) {
+      return NO_ANSWER;
+    }
+  }
+
+  // Asks again and again until the picture is saved or has failed. Repeating the same job never
+  // saves it twice: the app part starts it once and then only says how it's going.
+  // Null if the sheet was closed part-way.
+  async function saveOne(picture, job, isOpen, showProgress) {
+    const message = { type: "save", job, candidates: addresses(picture), isVideo: Boolean(picture.versions) };
+    let silent = 0;
+    let restarts = 0;
+    let last = 0;
+    let lastChange = Date.now();
+    for (;;) {
+      const answer = await ask(message);
+      if (!isOpen()) return null;
+      if (answer.saving) {
+        silent = 0;
+        if (answer.progress < last) restarts += 1;
+        if (answer.progress !== last) lastChange = Date.now();
+        last = answer.progress;
+        // Each address is tried twice at most, so more starts mean that iOS keeps stopping the app part.
+        if (restarts > 2 * message.candidates.length || Date.now() - lastChange > STUCK_LIMIT) {
+          ask({ type: "cancel", job });
+          return { code: "no-app", error: "The download kept getting cut off." };
+        }
+        showProgress(answer.progress);
+      } else if (answer.code !== "no-app" || (silent += 1) >= 3) {
+        return answer;
+      }
+    }
+  }
+
+  // ---- Video quality ----------------------------------------------------------------------
+
+  // The same choices as Video in Picture.swift: the best version up to the limit, or else the smallest.
+  function versionIndex(versions, limit) {
+    if (!limit) return 0;
+    const index = versions.findIndex((version) => ScoopFinder.videoQuality(version) <= limit);
+    return index < 0 ? versions.length - 1 : index;
+  }
+
+  // Where to get a picture, with the other versions after it in case it fails: smaller ones first.
+  function addresses(picture) {
+    if (!picture.versions) return picture.candidates;
+    const index = versionIndex(picture.versions, videoLimit);
+    return [...picture.versions.slice(index), ...picture.versions.slice(0, index).reverse()].map(({ url }) => url);
+  }
+
+  function megabytes(bytes) {
+    const amount = bytes / 1e6;
+    return amount < 1 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${amount < 10 ? amount.toFixed(1) : Math.round(amount)} MB`;
+  }
+
+  function minutes(seconds) {
+    const whole = Math.round(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  }
 
   // ---- The sheet --------------------------------------------------------------------------
 
@@ -160,6 +234,10 @@
       font-size: 11px; font-variant-numeric: tabular-nums; color: #fff; background: rgba(0, 0, 0, .55);
     }
     .size:empty { display: none; }
+    .length { position: absolute; left: 5px; top: 5px; padding: 2px 5px; border-radius: 4px; font-size: 11px; color: #fff; background: rgba(0, 0, 0, .55); }
+    .quality { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-bottom: 8px; font-size: 15px; }
+    .quality[hidden] { display: none; }
+    .quality select { font: inherit; color: var(--accent); background: var(--fill); border: 0; border-radius: 8px; padding: 8px 10px; max-width: 65%; }
     .bottom { padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
     .message { font-size: 14px; color: var(--dim); text-align: center; padding-bottom: 10px; }
     .message:empty { display: none; }
@@ -177,21 +255,27 @@
     return element;
   }
 
-  const plural = (count) => `${count} picture${count === 1 ? "" : "s"}`;
+  function plural(pictures) {
+    const videos = pictures.filter((picture) => picture.versions).length;
+    const kind = !videos ? "picture" : videos === pictures.length ? "video" : "item";
+    return `${pictures.length} ${kind}${pictures.length === 1 ? "" : "s"}`;
+  }
 
   // held: the picture under the finger, or null to start with the whole page.
   function openSheet(held) {
+    const key = (picture) => picture.candidates[0];
+    const missingFrom = (pictures) => {
+      const known = new Set(pictures.flatMap((picture) => picture.candidates));
+      return (picture) => !picture.candidates.some((url) => known.has(url));
+    };
+    const startTicked = (pictures) => new Set(pictures.filter((picture) => picture.ticked !== false).map(key));
     const post = held && ScoopFinder.postAround(held.element);
     const lists = { post: post ? ScoopFinder.picturesIn(post) : [], page: ScoopFinder.picturesIn(document) };
-    // Keep the choice only when it is one: the post must be smaller than the page.
-    const hasPost = lists.post.length > 0 && lists.post.length < lists.page.length;
-    const ticked = {
-      post: new Set(lists.post.map((picture) => picture.candidates[0])),
-      page: new Set(lists.page.map((picture) => picture.candidates[0])),
-    };
-    const states = new Map();  // best URL -> { state, width, height, error }
-    let scope = hasPost ? "post" : "page";
-    let saving = false;
+    const ticked = { post: startTicked(lists.post), page: startTicked(lists.page) };
+    const states = new Map();     // best URL -> { state, width, height, error }
+    const fileSizes = new Map();  // URL of a video's version -> bytes
+    let scope = "page";
+    let saving = null;            // the job being saved
 
     const host = make("div");
     const root = host.attachShadow({ mode: "open" });
@@ -217,18 +301,24 @@
     const bottom = make("div", "bottom");
     const message = make("div", "message");
     message.setAttribute("role", "status");
+    const quality = make("label", "quality", "Video quality");
+    const qualities = make("select");
+    quality.append(qualities);
     const save = make("button", "save");
-    bottom.append(message, save);
-    card.append(top, ...(hasPost ? [scopes] : []), grid, bottom);
+    bottom.append(message, quality, save);
+    card.append(top, scopes, grid, bottom);
     backdrop.append(card);
     root.append(backdrop);
 
-    const key = (picture) => picture.candidates[0];
     const chosen = () => lists[scope].filter((picture) => ticked[scope].has(key(picture)));
     const unsaved = () => chosen().filter((picture) => states.get(key(picture))?.state !== "saved");
 
-    if (hasPost) {
-      for (const [name, label] of [["post", "This post"], ["page", "Whole page"]]) {
+    // The post is only worth offering next to the page if the page has more than the post.
+    function drawScopes() {
+      const isChoice = lists.post.length > 0 && lists.page.some(missingFrom(lists.post));
+      scope = lists.post.length ? "post" : "page";
+      scopes.style.display = isChoice ? "" : "none";
+      scopes.replaceChildren(...(isChoice ? [["post", "This post"], ["page", "Whole page"]] : []).map(([name, label]) => {
         const button = make("button", "", `${label} (${lists[name].length})`);
         button.dataset.scope = name;
         button.onclick = () => {
@@ -236,18 +326,83 @@
           scope = name;
           drawGrid();
         };
-        scopes.append(button);
+        return button;
+      }));
+    }
+
+    // Offers every quality that the ticked videos come in.
+    function drawQualities() {
+      const videos = chosen().filter((picture) => picture.versions);
+      const all = new Set(videos.flatMap((picture) => picture.versions.map(ScoopFinder.videoQuality)).filter(Boolean));
+      quality.hidden = all.size < 2;
+      if (quality.hidden) return;
+      const offered = [...all].sort((a, b) => b - a);
+      const best = offered[0];
+      const limits = [null, ...offered.slice(1)];
+      qualities.replaceChildren(...limits.map((limit) => {
+        const bytes = videos.map(({ versions }) => fileSizes.get(versions[versionIndex(versions, limit)].url));
+        const size = bytes.every(Boolean) ? ` · ${megabytes(bytes.reduce((sum, one) => sum + one, 0))}` : "";
+        const option = make("option", "", `${limit ? `${limit}p` : `Best (${best}p)`}${size}`);
+        option.value = limit || "";
+        return option;
+      }));
+      const current = videoLimit && videoLimit < best ? offered.find((one) => one <= videoLimit) || offered.at(-1) : "";
+      qualities.value = String(current);
+      qualities.disabled = Boolean(saving);
+    }
+
+    qualities.onchange = () => {
+      videoLimit = Number(qualities.value) || null;
+      browser.storage.local.set({ videoQuality: videoLimit });
+      // A video that was saved at another quality can be saved again at this one.
+      for (const picture of [...lists.post, ...lists.page]) if (picture.versions) states.delete(key(picture));
+      update();
+    };
+
+    async function findFileSizes() {
+      const urls = [...lists.post, ...lists.page].flatMap((picture) => (picture.versions || []).map(({ url }) => url));
+      const unknown = [...new Set(urls)].filter((url) => !fileSizes.has(url)).slice(0, 24);
+      if (!unknown.length) return;
+      const { sizes = {} } = await ask({ type: "sizes", urls: unknown });
+      for (const [url, bytes] of Object.entries(sizes)) fileSizes.set(url, bytes);
+      if (sheet === host && !saving) drawQualities();
+    }
+
+    // Asks the app part what's in the post, where the page itself doesn't tell (see postLink).
+    async function lookUp(link) {
+      say("Looking for videos and other pages…");
+      const answer = await ask({ type: "look-up", link });
+      if (sheet !== host || saving) return;
+      if (!answer.ok) {
+        say(answer.code === "no-app" ? answer.error : "The site didn't hand out the rest of this post. " +
+          "It may be private or age-restricted. You can still save what's shown here.", true);
+        return;
       }
+      lists.post = answer.pictures;
+      lists.page = [...lists.post, ...lists.page.filter(missingFrom(lists.post))];
+      ticked.post = startTicked(lists.post);
+      ticked.page = startTicked(lists.page);
+      say(answer.note || "");
+      drawScopes();
+      drawGrid();
+      findFileSizes();
     }
 
     function drawGrid() {
       grid.replaceChildren(...lists[scope].map((picture, index) => {
         const tile = make("button", "tile");
-        tile.setAttribute("aria-label", picture.alt || `Picture ${index + 1}`);
-        const image = make("img");
-        image.src = picture.thumb;
-        image.alt = "";
-        tile.append(image, make("span", "mark"), make("span", "size"));
+        const kind = picture.versions ? "Video" : "Picture";
+        tile.setAttribute("aria-label", picture.alt || `${kind} ${index + 1}`);
+        if (picture.thumb) {
+          const image = make("img");
+          image.src = picture.thumb;
+          image.alt = "";
+          tile.append(image);
+        }
+        tile.append(make("span", "mark"), make("span", "size"));
+        if (picture.versions) {
+          tile.append(make("span", "length", picture.seconds ? `▶︎ ${minutes(picture.seconds)}` : "▶︎"));
+        }
         tile.onclick = () => {
           if (saving) return;
           const set = ticked[scope];
@@ -264,18 +419,20 @@
       const pictures = lists[scope];
       pictures.forEach((picture, index) => {
         const tile = grid.children[index];
-        const { state = "", width, height } = states.get(key(picture)) || {};
+        const version = picture.versions?.[versionIndex(picture.versions, videoLimit)];
+        const { state = "", width = version?.width, height = version?.height } = states.get(key(picture)) || {};
         const isTicked = ticked[scope].has(key(picture));
         tile.setAttribute("aria-pressed", isTicked);
         tile.dataset.state = state;
         tile.querySelector(".mark").textContent =
           state === "saving" ? "" : state === "failed" ? "!" : isTicked ? "✓" : "";
-        tile.querySelector(".size").textContent = width ? `${width} × ${height}` : "";
+        tile.querySelector(".size").textContent = width && height ? `${width} × ${height}` : "";
       });
+      drawQualities();
       for (const button of scopes.children) {
         button.setAttribute("aria-pressed", button.dataset.scope === scope);
       }
-      title.textContent = plural(pictures.length);
+      title.textContent = plural(pictures);
       all.textContent = ticked[scope].size === pictures.length ? "Select None" : "Select All";
       all.style.visibility = pictures.length > 1 ? "visible" : "hidden";
       if (!saving) {
@@ -307,45 +464,37 @@
     save.onclick = async () => {
       const queue = unsaved();
       if (saving || !queue.length) return;
-      saving = true;
       save.disabled = true;
       say("");
       let saved = 0;
       let problem = null;
 
       for (const [index, picture] of queue.entries()) {
-        if (!sheet) return;  // closed part-way
-        save.textContent = `Saving ${index + 1} of ${queue.length}…`;
+        saving = `${Date.now()}-${Math.random()}`;
+        const label = `Saving ${index + 1} of ${queue.length}`;
+        save.textContent = `${label}…`;
         states.set(key(picture), { state: "saving" });
         update();
 
-        let answer;
-        try {
-          // Safari can drop the answer, which would leave this waiting for good.
-          answer = await Promise.race([
-            browser.runtime.sendMessage({
-              type: "save", candidates: picture.candidates, page: location.href,
-            }),
-            new Promise((resolve) => setTimeout(resolve, ANSWER_LIMIT)),
-          ]);
-        } catch (error) {
-          answer = { code: "no-app", error: "Scoop's app part didn't answer." };
-        }
-        if (answer?.ok) {
+        const answer = await saveOne(picture, saving, () => sheet === host, (progress) => {
+          if (picture.versions && progress > 0) save.textContent = `${label} · ${Math.floor(progress * 100)}%`;
+        });
+        if (!answer) return;
+        if (answer.ok) {
           saved += 1;
           states.set(key(picture), { state: "saved", width: answer.width, height: answer.height });
         } else {
-          problem = answer || { code: "no-app", error: "Scoop's app part didn't answer." };
+          problem = answer;
           states.set(key(picture), { state: "failed" });
           // These would fail the same way for every other picture.
           if (problem.code === "photos" || problem.code === "no-app") break;
         }
       }
 
-      saving = false;
+      saving = null;
       update();
       if (!problem) {
-        say(`Saved ${plural(saved)} to Photos.`);
+        say(`Saved ${plural(queue)} to Photos.`);
         save.textContent = "Saved";
         save.disabled = true;
         setTimeout(close, 1400);
@@ -361,6 +510,7 @@
     };
 
     function close() {
+      if (saving) ask({ type: "cancel", job: saving });
       host.remove();
       sheet = null;
     }
@@ -376,11 +526,18 @@
 
     sheet = host;
     document.documentElement.append(host);
-    if (lists.page.length || lists.post.length) {
-      drawGrid();
-    } else {
-      update();
-      say("No pictures were found on this page.");
+    drawScopes();
+    drawGrid();
+    const leftOut = ScoopFinder.videosLeftOut(scope === "post" ? post : document);
+    if (leftOut) {
+      say(`${leftOut === 1 ? "A video here" : `${leftOut} videos here`} can't be saved: ` +
+        "the site doesn't offer a file that iPhones can keep.");
+    } else if (!lists[scope].length) {
+      say("Nothing to save was found on this page.");
     }
+    const link = held && ScoopFinder.postLink(held.element);
+    // On X, only a post with a video needs it.
+    if (link && (link.includes("pixiv.net") || ScoopFinder.hasVideo(post || document))) lookUp(link);
+    findFileSizes();
   }
 })();

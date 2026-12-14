@@ -6,6 +6,8 @@ import XCTest
 final class ScoopUITests: XCTestCase {
     /// A public post with four photos.
     private let post = "https://x.com/perrypumas/status/894001459754180609"
+    /// A public post with a photo and a short video.
+    private let videoPost = "https://x.com/i/status/1577855540407197696"
     /// A four-page work from pixiv's own account.
     private let work = "https://www.pixiv.net/artworks/152819011"
     /// A page with ordinary linked pictures.
@@ -22,11 +24,15 @@ final class ScoopUITests: XCTestCase {
     // MARK: - Tests (numbered because they run in name order)
 
     func test1LinkToPhotos() {
-        saveFour(from: post)
+        save(4, from: post)
     }
 
     func test1PixivLinkToPhotos() {
-        saveFour(from: work)
+        save(4, from: work)
+    }
+
+    func test1VideoLinkToPhotos() {
+        save(2, from: videoPost, quality: "480p")
     }
 
     func test2ShareFromSafari() {
@@ -107,8 +113,8 @@ final class ScoopUITests: XCTestCase {
 
     // MARK: - Steps
 
-    /// Types a link to a post with four pictures into the app and saves them.
-    private func saveFour(from link: String) {
+    /// Types a link to a post into the app and saves everything in it.
+    private func save(_ count: Int, from link: String, quality: String? = nil) {
         app.launch()
         snapshot("home")
         let field = app.textFields["link"]
@@ -118,9 +124,17 @@ final class ScoopUITests: XCTestCase {
 
         let save = app.buttons["save"]
         XCTAssertTrue(save.waitForExistence(timeout: 40), "The grid didn't open")
-        XCTAssertEqual(save.label, "Save 4 to Photos")
+        XCTAssertEqual(save.label, "Save \(count) to Photos")
         sleep(4)  // previews
         snapshot("grid")
+        if let quality {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Best ('")).firstMatch.tap()
+            sleep(1)
+            snapshot("video qualities")
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", quality)).firstMatch.tap()
+            sleep(1)
+            snapshot("quality chosen")
+        }
         save.tap()
         allowPhotos()
         waitUntilSaved(save)

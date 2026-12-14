@@ -6,12 +6,15 @@ import WebKit
 enum PictureFinder {
     enum FindError: LocalizedError {
         case noPictures
+        case noVideoFile
         case notALink
         case pageFailed(String)
 
         var errorDescription: String? {
             switch self {
-            case .noPictures: "No pictures were found on this page."
+            case .noPictures: "No pictures or videos were found on this page."
+            case .noVideoFile:
+                "This page's video can't be saved: the site doesn't offer a file that iPhones can keep."
             case .notALink: "That isn't a web link."
             case .pageFailed(let reason): "The page didn't load. \(reason)"
             }
@@ -35,13 +38,21 @@ enum PictureFinder {
 
         if let onPage, !onPage.pictures.isEmpty { return onPage }
 
-        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image), type != .svg {
-            let picture = Picture(candidates: [url], thumbnail: url)
-            return FoundPictures(title: url.lastPathComponent, page: url, pictures: [picture])
+        // A link straight to a file.
+        if let type = UTType(filenameExtension: url.pathExtension) {
+            var file: Picture?
+            if type.conforms(to: .image), type != .svg {
+                file = Picture(candidates: [url], thumbnail: url)
+            } else if type.conforms(to: .movie) {
+                file = Picture(versions: [Video.Version(url: url)], seconds: nil, thumbnail: nil)
+            }
+            if let file { return FoundPictures(title: url.lastPathComponent, page: url, pictures: [file]) }
         }
 
         let found = try await PageScanner().scan(url)
-        guard !found.pictures.isEmpty else { throw FindError.noPictures }
+        guard !found.pictures.isEmpty else {
+            throw found.note == nil ? FindError.noPictures : FindError.noVideoFile
+        }
         return found
     }
 
@@ -95,6 +106,7 @@ private final class PageScanner: NSObject, WKNavigationDelegate {
                 best = found
                 unchanged = 0
             } else if !webView.isLoading {
+                best.note = best.note ?? found.note
                 unchanged += 1
                 if unchanged >= (best.pictures.isEmpty ? 5 : 2) { break }
             }
