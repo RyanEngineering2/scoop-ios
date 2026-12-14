@@ -213,7 +213,7 @@ final class ScoopUITests: XCTestCase {
     /// X covers the post with "See this post in the app" after a while. Closing that can reload the
     /// page, which brings it back, so this goes on until it stays away.
     private func closePopUpOnX() {
-        let close = safari.buttons.matching(NSPredicate(format: "label IN {'Dismiss', 'Close'}")).firstMatch
+        let close = safari.webViews.buttons["Dismiss"].firstMatch
         for _ in 0..<6 {
             guard close.waitForExistence(timeout: 20) else { return }
             // It can be gone again by now, which snapshot() survives and tap() doesn't.
@@ -238,7 +238,10 @@ final class ScoopUITests: XCTestCase {
             XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
             sleep(8)
             dismiss(["Continue", "Not Now"])
-            if !safari.buttons["VoiceSearchButton"].exists { break }
+            // The first page after installing can take a while to replace the start page.
+            let startPage = safari.staticTexts["Privacy Report"].firstMatch
+            for _ in 0..<15 where startPage.exists { sleep(2) }
+            if !startPage.exists, !safari.buttons["VoiceSearchButton"].exists { break }
         }
     }
 

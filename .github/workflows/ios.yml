@@ -142,6 +142,17 @@ jobs:
           find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM" -type f -iname "*.mp4" \
             -newer project.yml -exec stat -f "video: %z bytes %N" {} + || true
 
+      # What iOS wrote down about the Safari extension, for when its answers don't arrive.
+      - name: Collect the Safari extension's log
+        if: always()
+        run: |
+          mkdir -p out/shots
+          xcrun simctl spawn "$UDID" log show --last 60m --style compact --info \
+            --predicate 'process == "ScoopSafari" OR eventMessage CONTAINS "com.ryanengineering2.scoop.safari"' \
+            > out/shots/safari-extension.log || true
+          cp "$HOME"/Library/Logs/DiagnosticReports/Scoop* out/shots/ 2>/dev/null || true
+          ls -l out/shots
+
       - name: Collect screenshots
         if: always()
         run: |

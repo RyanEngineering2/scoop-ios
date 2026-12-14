@@ -160,14 +160,14 @@ window.checks = (async () => {
   let before = window.sent.length;
   window.loseAnswers = 2;
   sheet().querySelector(".save").click();
-  await wait(700);
+  await wait(1700);
   check("Two lost answers: still saved, and only once each", [text(".message"), window.sent.length - before], ["Saved 2 pictures to Photos.", 2]);
   await wait(1600);
 
   await touch(document.getElementById("glass-img"));
   window.loseAnswers = 1000;
   sheet().querySelector(".save").click();
-  await wait(700);
+  await wait(1700);
   window.loseAnswers = 0;
   window.setTimeout = setTimer;
   check("No answer at all: says so and stops waiting", text(".message").startsWith("Scoop's app part didn't answer."), true);
@@ -209,7 +209,7 @@ window.checks = (async () => {
   check("Size in an address", [ScoopFinder.videoQuality({ width: 720, height: 1280 }), ScoopFinder.videoQuality({})], [720, 0]);
 
   await touch(clip);
-  await wait(60);
+  await wait(120);
   const menu = () => sheet().querySelector(".quality select");
   check("Holding a video opens it", [text("strong"), text(".save")], ["1 video", "Save 1 to Photos"]);
   check("Says that the other can't be saved", text(".message").startsWith("A video here can't be saved"), true);
@@ -274,6 +274,16 @@ window.checks = (async () => {
   check("...and shows what's in it", [text("strong"), text(".save"), text(".message")], ["2 items", "Save 1 to Photos", ""]);
   check("...next to the whole page", [...sheet().querySelectorAll(".scope button")].map((button) => button.textContent), ["This post (2)", "Whole page (14)"]);
   check("Length of the video", tiles()[0].querySelector(".length").textContent.endsWith("1:05"), true);
+  sheet().querySelector(".top button").click();
+
+  // The first answer gets lost, as happens when iOS is slow to start the app part.
+  window.setTimeout = (work, ms, ...rest) => setTimer(work, ms === 15_000 ? 60 : ms, ...rest);
+  window.loseAnswers = 1;
+  await touch(document.getElementById("stream"));
+  check("Says what it's doing, and shows what the page has", [text(".message"), text("strong")], ["Looking for the video…", "1 video"]);
+  await wait(900);
+  window.setTimeout = setTimer;
+  check("A lost answer to a look-up doesn't matter", [text("strong"), window.lookedUp.length], ["2 items", 2]);
   sheet().querySelector(".top button").click();
 
   window.looksUp = null;

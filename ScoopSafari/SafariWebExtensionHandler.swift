@@ -4,11 +4,15 @@ import SafariServices
 
 /// Answers content.js, whose messages come in through background.js.
 ///
-/// - `save`: saves one picture or video. The page repeats the message until it's done.
+/// - `save`: saves one picture or video.
 /// - `cancel`: stops a save.
 /// - `look-up`: lists what's in a post on X or pixiv, whose pages don't say where their videos
 ///   and other pages are.
 /// - `sizes`: how large some files are.
+///
+/// Safari can drop an answer that takes long. So apart from `cancel`, every message names a `job`,
+/// and is answered within about a second: with the result, or with `waiting`. The page then sends
+/// the same message again. The first one starts the job, the others find it under way or done.
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
         let item = context.inputItems.first as? NSExtensionItem
@@ -21,7 +25,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
-    /// An answer is `ok`, or has an `error` to show and a `code` that the sheet in content.js understands.
+    /// An answer is `waiting`, or `ok`, or has an `error` to show and a `code` that content.js understands.
     private static func answer(to message: [String: Any]) async -> [String: Any] {
         let page = (message["page"] as? String).flatMap(URL.init(string:))
         let job = message["job"] as? String ?? ""
@@ -38,9 +42,13 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             await Saves.shared.cancel(job)
             return ["ok": true]
         case "look-up":
-            return await lookUp(webAddresses([message["link"] as? String ?? ""]).first)
+            let link = webAddresses([message["link"] as? String ?? ""]).first
+            return await Questions.shared.answer(job) { Answer(message: await lookUp(link)) }.message
         case "sizes":
-            return ["ok": true, "sizes": await sizes(of: webAddresses(message["urls"]), page: page)]
+            let addresses = webAddresses(message["urls"])
+            return await Questions.shared.answer(job) {
+                Answer(message: ["ok": true, "sizes": await sizes(of: addresses, page: page)])
+            }.message
         default:
             return ["code": "download", "error": "Scoop doesn't know this request."]
         }
@@ -102,9 +110,31 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 }
 
-/// The saves under way. Safari can drop an answer that takes long, so the page doesn't wait for
-/// one: it repeats the same message about once a second. The first one starts the save, the
-/// others find it here.
+/// Plain values only, so it's safe to hand from one task to another.
+private struct Answer: @unchecked Sendable {
+    var message: [String: Any]
+}
+
+/// The look-ups and file sizes being found, and those that were.
+private actor Questions {
+    static let shared = Questions()
+
+    private var started: Set<String> = []
+    private var answers: [String: Answer] = [:]
+
+    func answer(_ job: String, _ find: @escaping @Sendable () async -> Answer) async -> Answer {
+        if started.insert(job).inserted {
+            Task { answers[job] = await find() }
+        }
+        for _ in 0..<10 {
+            if let answer = answers[job] { return answer }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return answers[job] ?? Answer(message: ["waiting": true])
+    }
+}
+
+/// The saves under way, and those that finished.
 private actor Saves {
     enum State {
         case saving(progress: Double)
@@ -113,7 +143,7 @@ private actor Saves {
 
         var message: [String: Any] {
             switch self {
-            case .saving(let progress): ["saving": true, "progress": progress]
+            case .saving(let progress): ["waiting": true, "progress": progress]
             case .saved(let width, let height): ["ok": true, "width": width, "height": height]
             case .failed(let code, let error): ["code": code, "error": error]
             }

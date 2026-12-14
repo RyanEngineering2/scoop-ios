@@ -10,7 +10,7 @@
 
   const HOLD_MS = 450;    // Safari's own menu would appear at about 500
   const MOVE_LIMIT = 10;  // px; further than this is a scroll, not a hold
-  const ANSWER_LIMIT = 15_000;  // ms; the app part answers a save about once a second, done or not
+  const ANSWER_LIMIT = 15_000;  // ms; the app part answers within about a second, done or not
   const STUCK_LIMIT = 180_000;  // ms without any progress; downloads that stall fail by themselves before that
   const NO_ANSWER = { code: "no-app", error: "Scoop's app part didn't answer." };
   const site = location.hostname.replace(/^www\./, "");
@@ -118,7 +118,7 @@
   // ---- Talking to the app part ------------------------------------------------------------
 
   // Safari can drop an answer, which would otherwise leave this waiting for good.
-  async function ask(message) {
+  async function askOnce(message) {
     try {
       const answer = await Promise.race([
         browser.runtime.sendMessage({ ...message, page: location.href }),
@@ -130,31 +130,36 @@
     }
   }
 
-  // Asks again and again until the picture is saved or has failed. Repeating the same job never
-  // saves it twice: the app part starts it once and then only says how it's going.
+  const newJob = () => `${Date.now()}-${Math.random()}`;
+
+  // Asks again and again until the app part is done with it. Repeating the same job never does it
+  // twice: the app part starts it once and then only says how it's going.
   // Null if the sheet was closed part-way.
-  async function saveOne(picture, job, isOpen, showProgress) {
-    const message = { type: "save", job, candidates: addresses(picture), isVideo: Boolean(picture.versions) };
+  async function ask(message, isOpen, showProgress = () => {}) {
+    const { job, candidates = [] } = message;
     let silent = 0;
     let restarts = 0;
     let last = 0;
     let lastChange = Date.now();
     for (;;) {
-      const answer = await ask(message);
+      const answer = await askOnce(message);
       if (!isOpen()) return null;
-      if (answer.saving) {
+      if (answer.waiting) {
+        const { progress = 0 } = answer;
         silent = 0;
-        if (answer.progress < last) restarts += 1;
-        if (answer.progress !== last) lastChange = Date.now();
-        last = answer.progress;
+        if (progress < last) restarts += 1;
+        if (progress !== last) lastChange = Date.now();
+        last = progress;
         // Each address is tried twice at most, so more starts mean that iOS keeps stopping the app part.
-        if (restarts > 2 * message.candidates.length || Date.now() - lastChange > STUCK_LIMIT) {
-          ask({ type: "cancel", job });
+        if (restarts > 2 * candidates.length || Date.now() - lastChange > STUCK_LIMIT) {
+          askOnce({ type: "cancel", job });
           return { code: "no-app", error: "The download kept getting cut off." };
         }
-        showProgress(answer.progress);
+        showProgress(progress);
       } else if (answer.code !== "no-app" || (silent += 1) >= 3) {
         return answer;
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
   }
@@ -263,6 +268,7 @@
 
   // held: the picture under the finger, or null to start with the whole page.
   function openSheet(held) {
+    const isOpen = () => sheet === host;
     const key = (picture) => picture.candidates[0];
     const missingFrom = (pictures) => {
       const known = new Set(pictures.flatMap((picture) => picture.candidates));
@@ -363,16 +369,16 @@
       const urls = [...lists.post, ...lists.page].flatMap((picture) => (picture.versions || []).map(({ url }) => url));
       const unknown = [...new Set(urls)].filter((url) => !fileSizes.has(url)).slice(0, 24);
       if (!unknown.length) return;
-      const { sizes = {} } = await ask({ type: "sizes", urls: unknown });
-      for (const [url, bytes] of Object.entries(sizes)) fileSizes.set(url, bytes);
-      if (sheet === host && !saving) drawQualities();
+      const answer = await ask({ type: "sizes", job: newJob(), urls: unknown }, isOpen);
+      for (const [url, bytes] of Object.entries(answer?.sizes || {})) fileSizes.set(url, bytes);
+      if (answer && !saving) drawQualities();
     }
 
     // Asks the app part what's in the post, where the page itself doesn't tell (see postLink).
     async function lookUp(link) {
-      say("Looking for videos and other pages…");
-      const answer = await ask({ type: "look-up", link });
-      if (sheet !== host || saving) return;
+      say(link.includes("pixiv.net") ? "Looking for the other pages…" : "Looking for the video…");
+      const answer = await ask({ type: "look-up", job: newJob(), link }, isOpen);
+      if (!answer || saving) return;
       if (!answer.ok) {
         say(answer.code === "no-app" ? answer.error : "The site didn't hand out the rest of this post. " +
           "It may be private or age-restricted. You can still save what's shown here.", true);
@@ -432,7 +438,7 @@
       for (const button of scopes.children) {
         button.setAttribute("aria-pressed", button.dataset.scope === scope);
       }
-      title.textContent = plural(pictures);
+      title.textContent = pictures.length ? plural(pictures) : "Scoop";
       all.textContent = ticked[scope].size === pictures.length ? "Select None" : "Select All";
       all.style.visibility = pictures.length > 1 ? "visible" : "hidden";
       if (!saving) {
@@ -470,14 +476,15 @@
       let problem = null;
 
       for (const [index, picture] of queue.entries()) {
-        saving = `${Date.now()}-${Math.random()}`;
+        saving = newJob();
         const label = `Saving ${index + 1} of ${queue.length}`;
         save.textContent = `${label}…`;
         states.set(key(picture), { state: "saving" });
         update();
 
-        const answer = await saveOne(picture, saving, () => sheet === host, (progress) => {
-          if (picture.versions && progress > 0) save.textContent = `${label} · ${Math.floor(progress * 100)}%`;
+        const isVideo = Boolean(picture.versions);
+        const answer = await ask({ type: "save", job: saving, candidates: addresses(picture), isVideo }, isOpen, (progress) => {
+          if (isVideo && progress > 0) save.textContent = `${label} · ${Math.floor(progress * 100)}%`;
         });
         if (!answer) return;
         if (answer.ok) {
@@ -510,7 +517,7 @@
     };
 
     function close() {
-      if (saving) ask({ type: "cancel", job: saving });
+      if (saving) askOnce({ type: "cancel", job: saving });
       host.remove();
       sheet = null;
     }

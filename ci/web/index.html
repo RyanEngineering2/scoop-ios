@@ -79,8 +79,8 @@
     shadow.innerHTML = [1, 2].map((n) =>
       `<img style="width:150px;height:150px" src="/ScoopSafari/Web/icon-512.png?s${n}" alt="Shadow ${n}">`).join("");
 
-    // Stand-in for Safari's extension API and the app part behind it. A save is answered with
-    // "still going" once and then with the result.
+    // Stand-in for Safari's extension API and the app part behind it. Everything slow is
+    // answered with "waiting" once and then with the result.
     //   window.failNext = {...}     the next save fails
     //   window.loseAnswers = 1      that many answers never come
     //   window.keepRestarting = 1   the app part keeps being stopped and starting over
@@ -105,13 +105,6 @@
         onMessage: { addListener: (f) => messages.push(f) },
         sendMessage: async (message) => {
           await new Promise((done) => setTimeout(done, 20));
-          if (message.type === "sizes") {
-            return { ok: true, sizes: Object.fromEntries(message.urls.map((url) => [url, /1080/.test(url) ? 24_000_000 : 3_210_000])) };
-          }
-          if (message.type === "look-up") {
-            window.lookedUp.push(message.link);
-            return window.looksUp || { code: "look-up", error: "No." };
-          }
           if (message.type === "cancel") {
             window.cancelled.push(message.job);
             return { ok: true };
@@ -119,14 +112,20 @@
           const isFirst = !started.has(message.job);
           if (isFirst) {
             started.add(message.job);
-            window.sent.push(message);
+            if (message.type === "save") window.sent.push(message);
+            if (message.type === "look-up") window.lookedUp.push(message.link);
           }
           if (window.loseAnswers > 0) {
             window.loseAnswers -= 1;
             return new Promise(() => {});
           }
-          if (window.keepRestarting) return { saving: true, progress: (window.keepRestarting *= 0.5) };
-          if (isFirst || window.keepSaving) return { saving: true, progress: 0.42 };
+          if (message.type !== "save") {
+            if (isFirst) return { waiting: true };
+            if (message.type === "look-up") return window.looksUp || { code: "look-up", error: "No." };
+            return { ok: true, sizes: Object.fromEntries(message.urls.map((url) => [url, /1080/.test(url) ? 24_000_000 : 3_210_000])) };
+          }
+          if (window.keepRestarting) return { waiting: true, progress: (window.keepRestarting *= 0.5) };
+          if (isFirst || window.keepSaving) return { waiting: true, progress: 0.42 };
           const failure = window.failNext;
           window.failNext = null;
           return failure || { ok: true, width: 2048, height: 1536 };
