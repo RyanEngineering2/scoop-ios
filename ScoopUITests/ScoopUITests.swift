@@ -152,7 +152,7 @@ final class ScoopUITests: XCTestCase {
         if isX {
             // X covers the post with "See this post in the app" after a while. That pop-up can be gone
             // again by the time it's tapped, which snapshot() survives and tap() doesn't.
-            let close = safari.buttons["Close"].firstMatch
+            let close = safari.buttons.matching(NSPredicate(format: "label IN {'Dismiss', 'Close'}")).firstMatch
             if close.waitForExistence(timeout: 30), let shown = try? close.snapshot() {
                 press(CGPoint(x: shown.frame.midX, y: shown.frame.midY), seconds: 0.1)
                 sleep(2)
