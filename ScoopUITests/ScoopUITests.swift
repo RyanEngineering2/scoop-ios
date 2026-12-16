@@ -397,6 +397,8 @@ final class ScoopUITests: XCTestCase {
     private func waitUntilSaved(_ save: XCUIElement) {
         let deadline = Date().addingTimeInterval(90)
         while Date() < deadline {
+            // With a video, iOS can ask about Photos only once it has downloaded.
+            allowPhotos(within: 0)
             // Not save.label, which fails the test if the grid closes at that very moment.
             guard let label = (try? save.snapshot())?.label else { return }
             if label.hasPrefix("Saved") { return snapshot("saved") }
