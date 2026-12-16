@@ -184,9 +184,11 @@ final class ScoopUITests: XCTestCase {
         sleep(4)  // previews
         snapshot("grid")
         if let quality {
-            // "Best (720p) · 16 MB", or the quality an earlier test picked, which the app remembers.
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Best (' OR label MATCHES '[0-9]+p( · .*)?'"))
-                .firstMatch.tap()
+            // Its label is "Video quality, Best (720p) · 16 MB", or the quality an earlier test
+            // picked, which the app remembers.
+            let menu = app.buttons["quality"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 10), "No menu with video qualities")
+            menu.tap()
             sleep(1)
             snapshot("video qualities")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", quality)).firstMatch.tap()
