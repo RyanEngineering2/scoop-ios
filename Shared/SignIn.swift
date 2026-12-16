@@ -18,7 +18,8 @@ enum Site: String, CaseIterable, Identifiable {
     var signInPage: URL {
         switch self {
         case .x: URL(string: "https://x.com/login")!
-        case .pixiv: URL(string: "https://www.pixiv.net/login.php")!
+        // Where pixiv's own "Log in" link leads, for phones.
+        case .pixiv: URL(string: "https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&source=touch&view_type=page")!
         }
     }
 
