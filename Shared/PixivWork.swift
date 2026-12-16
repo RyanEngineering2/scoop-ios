@@ -1,17 +1,23 @@
 import Foundation
 
 /// Looks up a pixiv work from its link, using the same public address pixiv's own website uses.
-/// No sign-in, so it only sees works anyone can see.
+/// Without the person's sign-in (see SignIn.swift) it only sees works anyone can see.
 enum PixivWork {
     enum LookupError: LocalizedError {
         case unavailable
+        /// Even with the person's sign-in.
+        case stillUnavailable
         case server(Int)
 
         var errorDescription: String? {
             switch self {
             case .unavailable:
-                "pixiv won't show this work without signing in (it may be age-restricted, private or deleted). "
-                    + "If you can see it in Safari, hold a picture there instead."
+                "pixiv only shows this work to people who are signed in: it may be R-18 or for signed-in "
+                    + "users only. Or it was deleted."
+            case .stillUnavailable:
+                "pixiv won't show this work, even with your sign-in. For an R-18 work, turn on showing "
+                    + "R-18 works in pixiv's settings (Viewing restrictions). If your sign-in has run out, "
+                    + "sign in again. The work may also be private or deleted."
             case .server(let code):
                 "pixiv didn't answer properly (error \(code)). Try again in a moment."
             }
@@ -31,17 +37,28 @@ enum PixivWork {
         return id
     }
 
-    static func lookUp(id: String) async throws -> FoundPictures {
-        var request = URLRequest(
-            url: URL(string: "https://www.pixiv.net/ajax/illust/\(id)/pages")!, timeoutInterval: 15)
+    /// - Parameter cookies: the person's pixiv sign-in, if they signed in to pixiv in Scoop.
+    static func lookUp(id: String, cookies: [HTTPCookie] = []) async throws -> FoundPictures {
+        let address = URL(string: "https://www.pixiv.net/ajax/illust/\(id)/pages")!
+        var request = URLRequest(url: address, timeoutInterval: 15)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
+        // Only the sign-in given here, never cookies left over from elsewhere.
+        request.httpShouldHandleCookies = false
+        let sent = cookies.filter { $0.validFor(address) }
+        if !sent.isEmpty {
+            request.setValue(HTTPCookie.requestHeaderFields(with: sent)["Cookie"], forHTTPHeaderField: "Cookie")
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // When pixiv refuses a work, it answers in the usual form but with no pages.
         // Anything else that isn't a 200 is a fault, or something in between blocking the way.
         guard status == 200 || (status < 500 && isAnswer(data)) else { throw LookupError.server(status) }
-        return try pictures(from: data, id: id)
+        do {
+            return try pictures(from: data, id: id)
+        } catch LookupError.unavailable where !sent.isEmpty {
+            throw LookupError.stillUnavailable
+        }
     }
 
     static func pictures(from data: Data, id: String) throws -> FoundPictures {
@@ -94,5 +111,18 @@ enum PixivWork {
                 pixelHeight: height
             )
         }
+    }
+}
+
+extension HTTPCookie {
+    /// Whether a browser would send this cookie with a request to this address.
+    func validFor(_ address: URL) -> Bool {
+        guard let host = address.host?.lowercased() else { return false }
+        let domain = self.domain.lowercased()
+        // ".pixiv.net" covers pixiv.net and every name under it; "www.pixiv.net" only itself.
+        let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+        let matches = host == bare || (domain.hasPrefix(".") && host.hasSuffix(domain))
+        let isFresh = expiresDate.map { $0 > Date() } ?? true
+        return matches && isFresh && address.path.hasPrefix(path) && (!isSecure || address.scheme == "https")
     }
 }

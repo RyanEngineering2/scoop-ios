@@ -164,6 +164,60 @@
     }
   }
 
+  // ---- What the site already gave this page -----------------------------------------------
+
+  // Safari is signed in where the app part isn't, so a post's details are fetched here when they
+  // can be, and handed to the app part to read.
+
+  // The post as X's own website got it (see xpage.js), as JSON text, or null.
+  function postOnPage(id) {
+    return new Promise((resolve) => {
+      const finish = (post) => {
+        document.removeEventListener("scoop-x-post", listen);
+        clearTimeout(timer);
+        resolve(post);
+      };
+      const listen = (event) => {
+        try {
+          const answer = JSON.parse(event.detail);
+          if (answer.id === id) finish(answer.post);
+        } catch (error) { /* someone else's event */ }
+      };
+      const timer = setTimeout(() => finish(null), 500);
+      document.addEventListener("scoop-x-post", listen);
+      document.dispatchEvent(new CustomEvent("scoop-x-ask", { detail: id }));
+    });
+  }
+
+  // pixiv's list of a work's pages, as JSON text, or null.
+  async function pagesOnPixiv(id) {
+    try {
+      const answer = await Promise.race([
+        fetch(`${location.origin}/ajax/illust/${id}/pages`, { credentials: "include" }),
+        new Promise((resolve, reject) => setTimeout(reject, 8000)),
+      ]);
+      return answer.ok ? await answer.text() : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // Extra fields for a look-up: { post } on X, { work } on pixiv, or nothing.
+  async function seenHere(link) {
+    const post = link.match(/\/status\/(\d+)/)?.[1];
+    if (post) {
+      const found = await postOnPage(post);
+      return found ? { post: found } : {};
+    }
+    // postLink only gives a pixiv link on pixiv itself.
+    const work = link.match(/\/artworks\/(\d+)/)?.[1];
+    if (work) {
+      const found = await pagesOnPixiv(work);
+      return found ? { work: found } : {};
+    }
+    return {};
+  }
+
   // ---- Video quality ----------------------------------------------------------------------
 
   // The same choices as Video in Picture.swift: the best version up to the limit, or else the smallest.
@@ -377,7 +431,9 @@
     // Asks the app part what's in the post, where the page itself doesn't tell (see postLink).
     async function lookUp(link) {
       say(link.includes("pixiv.net") ? "Looking for the other pages…" : "Looking for the video…");
-      const answer = await ask({ type: "look-up", job: newJob(), link }, isOpen);
+      const seen = await seenHere(link);
+      if (!isOpen()) return;
+      const answer = await ask({ type: "look-up", job: newJob(), link, ...seen }, isOpen);
       if (!answer || saving) return;
       if (!answer.ok) {
         say(answer.code === "no-app" ? answer.error : "The site didn't hand out the rest of this post. " +

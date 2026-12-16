@@ -25,16 +25,21 @@ On a Mac with Xcode, `bash scripts/mac-setup.sh` sets the project up to run stra
 3. Videos: pick a **Video quality** above the Save button. Scoop remembers it, separately for the app, the share button and Safari. "Best" always takes the largest there is.
 4. To skip tapping Save: share an X or pixiv post to Scoop once and turn on **Save posts straight away**, above the Save button. From then on, picking Scoop saves the post's own pictures and videos and closes. Those in a post it quotes are left out, as they start unticked. Turn it off in the same place, while Scoop is saving. Other sites always show the grid first, because a whole page can have a lot of pictures.
 5. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
+6. Sensitive and R-18 posts: X and pixiv only show these to people who are signed in, and iOS doesn't let Scoop use the X or pixiv app's sign-in. When a post doesn't load, Scoop offers **Sign In to X** or **Sign In to pixiv**: the site's own sign-in page, inside Scoop. You only do this once. Your password goes only to the site. Scoop keeps the sign-in in the iPhone's keychain and only uses it to look up posts on that site. To sign out, tap **Signed in to … · Sign Out** under the grid of a post from that site. The share button and the app each keep their own sign-in, because iOS keeps their storage apart. Signing in with Google may not work inside an app. Use your email or username and password, or Apple, instead.
+   - X: to see posts marked sensitive, your X account also needs **Display media that may contain sensitive content** turned on (X's **Settings › Privacy and safety › Content you see**).
+   - pixiv: R-18 works also need R-18 turned on in pixiv's settings (**Viewing restrictions**).
+   - Safari uses the sign-in it already has for X and pixiv, so there's nothing to do there.
 
 Hold-tap replaces Safari's own menu for pictures. To get that menu back on a site, switch Scoop off there from the extension button in Safari's address bar.
 
 ## What it can't do
 
-- **Private, age-restricted (including R-18) or deleted posts** don't work from the X or pixiv app's share button, because the lookup isn't signed in. If you can see the post in Safari, use hold-tap or Share there.
+- **Deleted posts**, and private ones your account can't see, don't work, signed in or not.
+- **The sign-in is only tested as far as the sign-in page** (in the simulator, which has no X or pixiv account). Reading posts through X's website is tested without an account.
 - **Streamed video.** On X you get every video. On other sites, Scoop can only save a video that the page offers as an MP4 or MOV file. Sites that stream it in pieces (YouTube, Netflix and many others), or only have WebM, don't work; Scoop says so when it finds one.
 - **Video quality** can only be chosen where a site has more than one. X usually has three or four.
 - **pixiv animations** (ugoira): you only get the first frame.
-- **The X and pixiv lookups are unofficial.** They use the addresses X's embedded posts and pixiv's own website use, so either site could change them.
+- **The X and pixiv lookups are unofficial.** They use the addresses X's embedded posts and pixiv's own website use, and, when you're signed in, X's website itself. Either site could change them.
 - **A site may not have a larger version,** or may refuse to hand it out. Scoop then saves the best one it can get. After saving, each picture shows the size you got.
 
 ## How it works
@@ -43,6 +48,8 @@ Hold-tap replaces Safari's own menu for pictures. To get that menu back on a sit
 |---|---|
 | `Shared/Web/collect.js` | Finds pictures on a page and works out each one's largest version. The rules for X, pixiv, Reddit, Pinterest and others are in `upgrade()`. |
 | `Shared/XPost.swift`, `Shared/PixivWork.swift` | Get a post's pictures from its link. |
+| `Shared/SignIn.swift` | Signing in to X and pixiv on their own pages, and keeping the sign-in in the keychain. |
+| `Shared/XPage.swift`, `Shared/Web/xpage.js` | Signed in to X: open the post on X's website in a hidden web view, and read the post as the website got it. Safari runs `xpage.js` on x.com too, so hold-tap sees what you see there. |
 | `Shared/PictureFinder.swift` | Picks the X or pixiv lookup, the list Safari passed on, or loading the page in a hidden web view. |
 | `Shared/PictureSaver.swift` | Downloads the best version that works, or the video quality you picked, and adds the original file to Photos. |
 | `Shared/PickerView.swift` | The grid, used by the app and the share button. |

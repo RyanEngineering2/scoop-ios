@@ -16,6 +16,12 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://x.com/*", "https://*.x.com/*", "https://twitter.com/*", "https://*.twitter.com/*"],
+      "js": ["xpage.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
       "matches": ["http://*/*", "https://*/*"],
       "css": ["content.css"],
       "js": ["collect.js", "content.js"],

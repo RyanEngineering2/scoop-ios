@@ -88,6 +88,7 @@ let moving = try XPost.pictures(from: answer(media: "[\(gif)]"), page: page)
 check("GIF is a video of the original's size", moving.pictures.map { $0.video?.versions.first?.quality }, [720])
 let partly = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(streamOnly)]"), page: page)
 check("video without a file is mentioned", [partly.pictures.count, partly.note == nil ? 0 : 1], [1, 1])
+check("...and counted", [partly.leftOut, mixed.leftOut], [1, 0])
 
 let quoting = try XPost.pictures(
     from: answer(media: "[\(photo("AA"))]", quoted: #"{"mediaDetails":[\#(photo("QQ"))]}"#), page: page)
@@ -102,6 +103,41 @@ check("restricted", error {
     _ = try XPost.pictures(from: Data(#"{"__typename":"TweetTombstone","tombstone":{}}"#.utf8), page: page)
 }, "unavailable")
 check("not JSON", error { _ = try XPost.pictures(from: Data("<html>".utf8), page: page) }, "unavailable")
+
+// MARK: Posts as X's own website gets them (made up, in the shapes X sends; see xpage.js)
+
+// December 2026: media in "media_entities2", the name in the user's "core", the quote in "quoted_tweet_results".
+let website = Data(#"""
+{"__typename":"Tweet","rest_id":"1",
+ "core":{"user_results":{"result":{"__typename":"User","core":{"name":"A","screen_name":"a"}}}},
+ "legacy":{"possibly_sensitive":true},
+ "media_entities2":[\#(photo("AA")),\#(video)],
+ "quoted_tweet_results":{"result":{"__typename":"Tweet","rest_id":"2","media_entities2":[\#(photo("QQ"))]}}}
+"""#.utf8)
+let onWebsite = try XPost.pictures(fromWebsite: website, id: "1", page: page)
+check("website: photo, video and quote", onWebsite.pictures.map { $0.video == nil }, [true, false, true])
+check("website: the quote unticked", onWebsite.pictures.map(\.startsSelected), [true, true, false])
+check("website: name and qualities", "\(onWebsite.title) \(onWebsite.pictures[1].video!.versions.map { $0.quality ?? 0 })", "A (@a) [720, 480, 320]")
+check("website: may be saved straight away", onWebsite.isOnePost, true)
+
+// Before: media in "legacy.extended_entities", the name in the user's "legacy", the quote in "quoted_status_result".
+let olderWebsite = Data(#"""
+{"__typename":"Tweet","rest_id":"3",
+ "core":{"user_results":{"result":{"legacy":{"name":"B","screen_name":"b"}}}},
+ "legacy":{"extended_entities":{"media":[\#(gif)]}},
+ "quoted_status_result":{"result":{"__typename":"TweetWithVisibilityResults","tweet":{"rest_id":"4",
+   "legacy":{"extended_entities":{"media":[\#(photo("QQ"))]}}}}}}
+"""#.utf8)
+let older = try XPost.pictures(fromWebsite: olderWebsite, id: "3", page: page)
+check("older website: GIF and quote", [older.pictures.count, older.pictures[0].video == nil ? 0 : 1], [2, 1])
+check("older website: name", older.title, "B (@b)")
+check("website: another post", error { _ = try XPost.pictures(fromWebsite: website, id: "2", page: page) }, "unavailable")
+check("website: post X won't show", error {
+    _ = try XPost.pictures(fromWebsite: Data(#"{"__typename":"TweetTombstone","tombstone":{}}"#.utf8), id: "1", page: page)
+}, "unavailable")
+check("website: words only", error {
+    _ = try XPost.pictures(fromWebsite: Data(#"{"__typename":"Tweet","rest_id":"5","legacy":{}}"#.utf8), id: "5", page: page)
+}, "noPictures")
 
 // MARK: pixiv
 
@@ -145,6 +181,20 @@ check("pixiv animation: asks first and says why", [animation.isOnePost, animatio
 let hidden = #"{"urls":{"thumb_mini":null,"small":null,"regular":null,"original":null},"width":1,"height":1}"#
 check("pixiv work it won't show", error { _ = try PixivWork.pictures(from: pixivAnswer(hidden), id: "1") }, "unavailable")
 check("pixiv error", error { _ = try PixivWork.pictures(from: pixivAnswer(""), id: "1") }, "unavailable")
+
+// MARK: Which cookies go where
+
+func cookie(_ domain: String, path: String = "/", expires: Date? = nil) -> HTTPCookie {
+    var properties: [HTTPCookiePropertyKey: Any] = [.name: "PHPSESSID", .value: "1_a", .domain: domain, .path: path]
+    if let expires { properties[.expires] = expires }
+    return HTTPCookie(properties: properties)!
+}
+let ajax = URL(string: "https://www.pixiv.net/ajax/illust/1/pages")!
+check("cookie for all of pixiv", cookie(".pixiv.net").validFor(ajax), true)
+check("cookie for www only", [cookie("www.pixiv.net").validFor(ajax), cookie("accounts.pixiv.net").validFor(ajax)], [true, false])
+check("cookie for another site", [cookie(".x.com").validFor(ajax), cookie(".notpixiv.net").validFor(ajax)], [false, false])
+check("expired cookie", cookie(".pixiv.net", expires: Date(timeIntervalSinceNow: -60)).validFor(ajax), false)
+check("cookie for another path", cookie(".pixiv.net", path: "/novel").validFor(ajax), false)
 
 // MARK: What collect.js sends
 

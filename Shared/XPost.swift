@@ -3,22 +3,34 @@ import JavaScriptCore
 
 /// Looks up an X (Twitter) post from its link, using the same public address X's own
 /// embedded posts use. No sign-in, so it only sees posts anyone can see.
+///
+/// Signed in, XPage.swift opens the post on X's own website instead, and `pictures(fromWebsite:)`
+/// reads what that got.
 enum XPost {
     enum LookupError: LocalizedError {
         case unavailable
         case videoUnavailable
         case noPictures
+        /// Even with the person's sign-in.
+        case stillUnavailable
+        case signInExpired
         case server(Int)
 
         var errorDescription: String? {
             switch self {
             case .unavailable:
-                "X won't show this post without signing in (it may be private, age-restricted or deleted). "
-                    + "If you can see it in Safari, hold a picture there instead."
+                "X only shows this post to people who are signed in: it may be marked sensitive or come "
+                    + "from a private account. Or it was deleted."
             case .videoUnavailable:
                 "X doesn't hand out this post's video."
             case .noPictures:
                 "This post has no pictures or videos."
+            case .stillUnavailable:
+                "X won't show this post, even with your sign-in. If it's marked sensitive, turn on "
+                    + "Display media that may contain sensitive content in X's settings (Privacy and safety "
+                    + "› Content you see). It may also be from a private account you don't follow, or deleted."
+            case .signInExpired:
+                "Your X sign-in in Scoop has run out. Sign in again."
             case .server(let code):
                 "X didn't answer properly (error \(code)). Try again in a moment."
             }
@@ -56,21 +68,83 @@ enum XPost {
         guard let post = try? JSONDecoder().decode(Post.self, from: data), post.__typename == "Tweet" else {
             throw LookupError.unavailable
         }
-        let media = post.mediaDetails ?? []
+        return try found(
+            media: post.mediaDetails ?? [],
+            quoted: post.quoted_tweet?.mediaDetails ?? [],
+            user: post.user,
+            page: page
+        )
+    }
+
+    /// Reads a post the way X's own website gets it (see xpage.js), which is laid out differently.
+    static func pictures(fromWebsite data: Data, id: String, page: URL) throws -> FoundPictures {
+        guard let post = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              post["__typename"] as? String == "Tweet", post["rest_id"] as? String == id
+        else { throw LookupError.unavailable }
+        return try found(
+            media: websiteMedia(of: post),
+            quoted: websiteQuote(in: post).map(websiteMedia) ?? [],
+            user: websiteUser(of: post),
+            page: page
+        )
+    }
+
+    private static func found(media: [Media], quoted: [Media], user: User?, page: URL) throws -> FoundPictures {
         let own = media.compactMap { $0.picture(selected: true) }
         // What's in the post it quotes is offered too, but only ticked when that's all there is.
-        let quoted = (post.quoted_tweet?.mediaDetails ?? []).compactMap { $0.picture(selected: own.isEmpty) }
+        let theirs = quoted.compactMap { $0.picture(selected: own.isEmpty) }
         let left = media.count - own.count
 
-        let all = own + quoted
+        let all = own + theirs
         guard !all.isEmpty else { throw left > 0 ? LookupError.videoUnavailable : LookupError.noPictures }
         return FoundPictures(
-            title: post.user.map { "\($0.name) (@\($0.screen_name))" } ?? "X post",
+            title: user.map { "\($0.name) (@\($0.screen_name))" } ?? "X post",
             page: page,
             pictures: all,
             note: left > 0 ? "X doesn't hand out one of this post's videos." : nil,
-            isOnePost: true
+            isOnePost: true,
+            leftOut: left
         )
+    }
+
+    // MARK: - X's website
+
+    /// December 2026: the post's own "media_entities2". Before that: "legacy.extended_entities.media".
+    /// Each entry is laid out as on the embed address.
+    private static func websiteMedia(of post: [String: Any]) -> [Media] {
+        let legacy = post["legacy"] as? [String: Any]
+        let extended = legacy?["extended_entities"] as? [String: Any]
+        let entries = post["media_entities2"] as? [Any] ?? extended?["media"] as? [Any] ?? []
+        return entries.compactMap { entry in
+            guard JSONSerialization.isValidJSONObject(entry),
+                  let data = try? JSONSerialization.data(withJSONObject: entry) else { return nil }
+            return try? JSONDecoder().decode(Media.self, from: data)
+        }
+    }
+
+    /// "quoted_tweet_results" (December 2026) or "quoted_status_result" (before), each holding a post.
+    private static func websiteQuote(in post: [String: Any]) -> [String: Any]? {
+        for (key, value) in post where key.hasPrefix("quoted") {
+            guard var quoted = (value as? [String: Any])?["result"] as? [String: Any] else { continue }
+            if quoted["__typename"] as? String == "TweetWithVisibilityResults" {
+                quoted = quoted["tweet"] as? [String: Any] ?? [:]
+            }
+            if !quoted.isEmpty { return quoted }
+        }
+        return nil
+    }
+
+    /// The name is in the user's "core" now, and was in its "legacy" before.
+    private static func websiteUser(of post: [String: Any]) -> User? {
+        let core = post["core"] as? [String: Any]
+        let user = (core?["user_results"] as? [String: Any])?["result"] as? [String: Any]
+        for part in ["core", "legacy"] {
+            let names = user?[part] as? [String: Any]
+            if let name = names?["name"] as? String, let handle = names?["screen_name"] as? String {
+                return User(name: name, screen_name: handle)
+            }
+        }
+        return nil
     }
 
     /// The number X's embed script sends along with the ID.

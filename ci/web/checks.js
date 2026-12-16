@@ -260,6 +260,30 @@ window.checks = (async () => {
   sheet().querySelector(".top button").click();
   await browser.storage.local.set({ videoQuality: null });
 
+  // ---- What X's own website got (xpage.js) ----
+  if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", done));
+  const kept = (id) => JSON.parse(scoopXPage.get(id));
+  check("Post in the page that X's server built", [kept("77")?.media_entities2[0].media_url_https, kept("77")?.details.full_text],
+    ["https://pbs.twimg.com/media/SSR.jpg", "a <b>"]);
+  const xAnswer = await fetch("/ci/web/graphql/TweetDetail.json");
+  check("X's website still gets its answer", Boolean((await xAnswer.json()).data), true);
+  await wait(50);
+  check("Post the website asked for, with a notice on it", [kept("88")?.__typename, kept("88")?.legacy.extended_entities.media.length], ["Tweet", 1]);
+  check("Post that X won't show", kept("89")?.__typename, "TweetTombstone");
+  const older = new XMLHttpRequest();
+  older.open("GET", "/ci/web/graphql/TweetResultByRestId.json");
+  older.responseType = "json";
+  await new Promise((done) => { older.onload = done; older.send(); });
+  check("Post asked for the older way", kept("90")?.media_entities2[0].media_url_https, "https://pbs.twimg.com/media/XHR.jpg");
+  check("A shorter copy doesn't replace the full one", kept("88")?.legacy.extended_entities.media.length, 1);
+  check("Post it hasn't seen", scoopXPage.get("1"), null);
+  let toldContent = null;
+  const hear = (event) => { toldContent = JSON.parse(event.detail); };
+  document.addEventListener("scoop-x-post", hear);
+  document.dispatchEvent(new CustomEvent("scoop-x-ask", { detail: "90" }));
+  document.removeEventListener("scoop-x-post", hear);
+  check("Answers content.js", [toldContent?.id, JSON.parse(toldContent?.post ?? "null")?.rest_id], ["90", "90"]);
+
   // As on X, where only the app part can tell where the video is.
   const realLink = ScoopFinder.postLink;
   ScoopFinder.postLink = () => "https://x.com/i/status/5";
@@ -271,6 +295,7 @@ window.checks = (async () => {
   await touch(document.getElementById("stream"));
   await wait(80);
   check("Looks the post up", window.lookedUp, ["https://x.com/i/status/5"]);
+  check("...with nothing from the page, which hasn't got it", "post" in window.lookUps[0], false);
   check("...and shows what's in it", [text("strong"), text(".save"), text(".message")], ["2 items", "Save 1 to Photos", ""]);
   check("...next to the whole page", [...sheet().querySelectorAll(".scope button")].map((button) => button.textContent), ["This post (2)", "Whole page (14)"]);
   check("Length of the video", tiles()[0].querySelector(".length").textContent.endsWith("1:05"), true);
@@ -278,7 +303,8 @@ window.checks = (async () => {
 
   // The first answer gets lost, as happens when iOS is slow to start the app part.
   window.setTimeout = (work, ms, ...rest) => setTimer(work, ms === 15_000 ? 60 : ms, ...rest);
-  window.loseAnswers = 1;
+  // Two: the question about file sizes goes out first, then the look-up.
+  window.loseAnswers = 2;
   await touch(document.getElementById("stream"));
   check("Says what it's doing, and shows what the page has", [text(".message"), text("strong")], ["Looking for the video…", "1 video"]);
   await wait(900);
@@ -290,6 +316,25 @@ window.checks = (async () => {
   await touch(clip);
   await wait(80);
   check("Post that can't be looked up: the page's own list stays", [text("strong"), text(".message").startsWith("The site didn't hand out")], ["1 video", true]);
+  sheet().querySelector(".top button").click();
+
+  // Safari may be signed in to X: what X's website got for the post goes along, for the app part to read.
+  ScoopFinder.postLink = () => "https://x.com/i/status/77";
+  await touch(clip);
+  await wait(80);
+  check("Sends what X's website got for the post", JSON.parse(window.lookUps.at(-1).post ?? "null")?.rest_id, "77");
+  sheet().querySelector(".top button").click();
+
+  // And to pixiv: the work's pages, as pixiv lists them for this page.
+  const realFetch = window.fetch;
+  window.fetch = async (address, ...rest) => String(address).endsWith("/ajax/illust/123/pages")
+    ? new Response('{"error":false,"body":[]}') : realFetch(address, ...rest);
+  ScoopFinder.postLink = () => "https://www.pixiv.net/artworks/123";
+  await touch(clip);
+  await wait(80);
+  window.fetch = realFetch;
+  check("Sends pixiv's list of the work's pages", [text(".message").startsWith("The site didn't hand out"), window.lookUps.at(-1).work],
+    [true, '{"error":false,"body":[]}']);
   sheet().querySelector(".top button").click();
   ScoopFinder.postLink = realLink;
   clips.remove();

@@ -12,6 +12,10 @@ final class ScoopUITests: XCTestCase {
     private let singleVideoPost = "https://x.com/i/status/1065692031626829824"
     /// A four-page work from pixiv's own account.
     private let work = "https://www.pixiv.net/artworks/152819011"
+    /// An all-ages work that pixiv only shows to people who are signed in.
+    private let signedInOnlyWork = "https://www.pixiv.net/artworks/153209413"
+    /// No such post.
+    private let missingPost = "https://x.com/i/status/1"
     /// A page with ordinary linked pictures.
     private let gallery = "https://en.wikipedia.org/wiki/Lighthouse"
 
@@ -37,6 +41,12 @@ final class ScoopUITests: XCTestCase {
 
     func test1VideoLinkToPhotos() {
         save(2, from: videoPost, quality: "480p")
+    }
+
+    /// The way a signed-in look-up goes: X's own website in a web view nobody sees. Without an
+    /// account here, X only shows what anyone may see, which is enough to check the way.
+    func test1VideoLinkFromXWebsite() {
+        save(1, from: singleVideoPost, quality: "360p", arguments: ["-ScoopReadsXWebsite", "YES"])
     }
 
     func test2ShareFromSafari() {
@@ -112,6 +122,32 @@ final class ScoopUITests: XCTestCase {
         waitUntilSaved(save)
     }
 
+    /// What didn't load offers the site's own sign-in page. (Signing in needs a real account.)
+    func test8SignInPages() {
+        for (link, site) in [(signedInOnlyWork, "pixiv"), (missingPost, "X")] {
+            app.launch()
+            let field = app.textFields["link"]
+            XCTAssertTrue(field.waitForExistence(timeout: 20))
+            field.tap()
+            field.typeText(link + "\n")
+            let signIn = app.buttons["sign-in"]
+            XCTAssertTrue(signIn.waitForExistence(timeout: 40), "No sign-in button for \(site)")
+            snapshot("\(site) needs a sign-in")
+            XCTAssertEqual(signIn.label, "Sign In to \(site)")
+            signIn.tap()
+
+            let page = app.webViews.firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 20), "\(site)'s sign-in page didn't open")
+            sleep(8)
+            snapshot("\(site) sign-in page")
+            XCTAssertGreaterThan(page.descendants(matching: .any).count, 3, "\(site)'s sign-in page is empty")
+            app.navigationBars["Sign In to \(site)"].buttons["Cancel"].tap()
+            sleep(1)
+            XCTAssertTrue(signIn.exists, "Cancel didn't go back")
+            app.terminate()
+        }
+    }
+
     func test7LookInPhotos() {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
@@ -126,7 +162,8 @@ final class ScoopUITests: XCTestCase {
     // MARK: - Steps
 
     /// Types a link to a post into the app and saves everything in it.
-    private func save(_ count: Int, from link: String, quality: String? = nil) {
+    private func save(_ count: Int, from link: String, quality: String? = nil, arguments: [String] = []) {
+        app.launchArguments = arguments
         app.launch()
         snapshot("home")
         let field = app.textFields["link"]

@@ -1,6 +1,10 @@
 import Foundation
+import os
 import Photos
 import SafariServices
+
+/// Shows up in the simulator test's log of this extension.
+private let log = Logger(subsystem: "com.ryanengineering2.scoop", category: "safari")
 
 /// Answers content.js, whose messages come in through background.js.
 ///
@@ -43,7 +47,11 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return ["ok": true]
         case "look-up":
             let link = webAddresses([message["link"] as? String ?? ""]).first
-            return await Questions.shared.answer(job) { Answer(message: await lookUp(link)) }.message
+            let post = message["post"] as? String
+            let work = message["work"] as? String
+            return await Questions.shared.answer(job) {
+                Answer(message: await lookUp(link, post: post, work: work))
+            }.message
         case "sizes":
             let addresses = webAddresses(message["urls"])
             return await Questions.shared.answer(job) {
@@ -62,13 +70,27 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     // MARK: - Posts
 
-    private static func lookUp(_ link: URL?) async -> [String: Any] {
+    /// - Parameters:
+    ///   - post: the post as X's own website got it in Safari, where the person may be signed in.
+    ///   - work: the same for a pixiv work's pages.
+    private static func lookUp(_ link: URL?, post: String?, work: String?) async -> [String: Any] {
         do {
             let found: FoundPictures
             if let link, let id = XPost.id(in: link) {
-                found = try await XPost.lookUp(id: id, page: link)
+                if let post, let seen = try? XPost.pictures(fromWebsite: Data(post.utf8), id: id, page: link) {
+                    log.notice("X post: read what the page got")
+                    found = seen
+                } else {
+                    log.notice("X post: asking X (the page had \(post == nil ? "nothing" : "no pictures", privacy: .public))")
+                    found = try await XPost.lookUp(id: id, page: link)
+                }
             } else if let link, let id = PixivWork.id(in: link) {
-                found = try await PixivWork.lookUp(id: id)
+                if let work, let seen = try? PixivWork.pictures(from: Data(work.utf8), id: id) {
+                    log.notice("pixiv work: read what the page got")
+                    found = seen
+                } else {
+                    found = try await PixivWork.lookUp(id: id)
+                }
             } else {
                 return ["code": "look-up", "error": "Scoop can't look up this post."]
             }

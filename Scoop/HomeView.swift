@@ -87,6 +87,7 @@ struct HomeView: View {
             step("square.and.arrow.up", "In X, pixiv or another app, tap Share on a post, then pick Scoop.")
             step("ellipsis", "Scoop not in the row? Swipe to the end, tap More, then add it.")
             step("bolt", "To skip tapping Save in X and pixiv, turn on Save posts straight away when Scoop opens from the share button.")
+            step("person.crop.circle", "Posts marked sensitive or R-18 need an account: Scoop offers to sign in to X or pixiv the first time.")
         }
     }
 

@@ -24,6 +24,10 @@ final class PickerModel: ObservableObject {
     @Published private(set) var selected: Set<Picture.ID> = []
     /// Set when Photos access is off, which no amount of retrying fixes.
     @Published private(set) var problem: String?
+    /// With a failure: the site whose sign-in might show what didn't load.
+    @Published private(set) var signInSite: Site?
+    /// The sites this part of Scoop is signed in to (see SignIn.swift).
+    @Published private(set) var signedIn = Set(Site.allCases.filter(SignIns.isSignedIn))
 
     /// Save a post's ticked pictures as soon as they're found, without waiting for a tap on Save.
     @Published var savesStraightAway = UserDefaults.standard.bool(forKey: "savesStraightAway") {
@@ -40,6 +44,8 @@ final class PickerModel: ObservableObject {
     /// Only the share button offers that. Its settings are its own: the app can't see or change them.
     private let offersStraightAway: Bool
     private var task: Task<Void, Never>?
+    /// What was looked for last, to look again after signing in.
+    private var lastFind: (url: URL, onPage: FoundPictures?)?
     private var downloads: [Int: Task<PictureSaver.Download, Error>] = [:]
 
     init(offersStraightAway: Bool = false) {
@@ -56,6 +62,8 @@ final class PickerModel: ObservableObject {
 
     func find(_ url: URL, onPage: FoundPictures? = nil) {
         task?.cancel()
+        lastFind = (url, onPage)
+        signInSite = nil
         phase = .finding
         task = Task {
             do {
@@ -68,6 +76,7 @@ final class PickerModel: ObservableObject {
                 await findFileSizes()
             } catch {
                 guard !Task.isCancelled else { return }
+                signInSite = Self.siteToSignIn(after: error)
                 phase = .failed(error.localizedDescription)
             }
         }
@@ -75,6 +84,32 @@ final class PickerModel: ObservableObject {
 
     func fail(_ message: String) {
         phase = .failed(message)
+    }
+
+    // MARK: - Signing in
+
+    /// The failures that a sign-in, or another account, might get past.
+    private static func siteToSignIn(after error: Error) -> Site? {
+        switch error {
+        case XPost.LookupError.unavailable, XPost.LookupError.videoUnavailable,
+             XPost.LookupError.stillUnavailable, XPost.LookupError.signInExpired:
+            .x
+        case PixivWork.LookupError.unavailable, PixivWork.LookupError.stillUnavailable:
+            .pixiv
+        default:
+            nil
+        }
+    }
+
+    /// After the sign-in sheet closed with a sign-in: look again.
+    func didSignIn(to site: Site) {
+        signedIn.insert(site)
+        if let lastFind { find(lastFind.url, onPage: lastFind.onPage) }
+    }
+
+    func signOut(of site: Site) {
+        SignIns.signOut(of: site)
+        signedIn.remove(site)
     }
 
     func toggle(_ picture: Picture) {

@@ -30,6 +30,8 @@ targets:
           - "Web/**"
       - path: Shared/Web/collect.js
         buildPhase: resources
+      - path: Shared/Web/xpage.js
+        buildPhase: resources
     dependencies:
       - target: ScoopShare
       - target: ScoopSafari
@@ -70,6 +72,8 @@ targets:
         excludes:
           - "Web/**"
       - path: Shared/Web/collect.js
+        buildPhase: resources
+      - path: Shared/Web/xpage.js
         buildPhase: resources
       - path: Scoop/Assets.xcassets
     info:
@@ -115,6 +119,8 @@ targets:
       - path: ScoopSafari/Web
         buildPhase: resources
       - path: Shared/Web/collect.js
+        buildPhase: resources
+      - path: Shared/Web/xpage.js
         buildPhase: resources
     dependencies:
       - sdk: SafariServices.framework

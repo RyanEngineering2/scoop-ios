@@ -77,6 +77,8 @@ struct FoundPictures {
     var note: String?
     /// These are exactly one post's pictures, not everything on a page, so it's safe to save them unasked.
     var isOnePost = false
+    /// How many of the post's own pictures and videos the site didn't hand out.
+    var leftOut = 0
 }
 
 extension Picture {

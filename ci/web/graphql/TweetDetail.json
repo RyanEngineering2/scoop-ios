@@ -1,0 +1,8 @@
+{"data":{"threaded_conversation_with_injections_v2":{"instructions":[{"type":"TimelineAddEntries","entries":[
+  {"entryId":"tweet-88","content":{"itemContent":{"tweet_results":{"result":{"__typename":"TweetWithVisibilityResults",
+    "tweet":{"rest_id":"88","core":{"user_results":{"result":{"__typename":"User","rest_id":"9","legacy":{"name":"B","screen_name":"b"}}}},
+      "legacy":{"possibly_sensitive":true,"extended_entities":{"media":[
+        {"type":"photo","media_url_https":"https://pbs.twimg.com/media/OLD.jpg","original_info":{"width":1200,"height":800}}]}}}}}}}},
+  {"entryId":"tweet-89","content":{"itemContent":{"tweet_results":{"rest_id":"89",
+    "result":{"__typename":"TweetTombstone","tombstone":{"text":{"text":"Age-restricted adult content."}}}}}}}
+]}]}}}

@@ -7,6 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scoop web checks</title>
   <link rel="stylesheet" href="/ScoopSafari/Web/content.css">
+  <!-- Before the page, as in Safari and XPage.swift. -->
+  <script src="/Shared/Web/xpage.js"></script>
   <style>
     body { font: 16px system-ui; margin: 12px; }
     article, section { border: 1px solid #ccc; border-radius: 12px; padding: 12px; margin: 12px 0; }
@@ -66,6 +68,13 @@
   </section>
 
   <p id="plain">Some ordinary text to hold on.</p>
+
+  <!-- Like X's server-built page (December 2026): its answers as quoted text, in a script that
+       deletes itself. \x3C is how such scripts write "<". -->
+  <script>
+    window.builtOnServer = { kind: 0, value: "{\"data\":{\"tweet_result_by_rest_id\":{\"rest_id\":\"77\",\"result\":{\"__typename\":\"Tweet\",\"rest_id\":\"77\",\"details\":{\"full_text\":\"a \x3Cb\x3E\"},\"media_entities2\":[{\"type\":\"photo\",\"media_url_https\":\"https://pbs.twimg.com/media/SSR.jpg\"}]}}}}" };
+    document.currentScript.remove();
+  </script>
   <p style="height:700px"></p>
 
   <script>
@@ -90,6 +99,7 @@
     const messages = [];
     window.sent = [];       // one entry for each save that was started
     window.lookedUp = [];
+    window.lookUps = [];    // the whole of each look-up that was started
     window.cancelled = [];
     window.loseAnswers = 0;
     const started = new Set();
@@ -113,7 +123,10 @@
           if (isFirst) {
             started.add(message.job);
             if (message.type === "save") window.sent.push(message);
-            if (message.type === "look-up") window.lookedUp.push(message.link);
+            if (message.type === "look-up") {
+              window.lookedUp.push(message.link);
+              window.lookUps.push(message);
+            }
           }
           if (window.loseAnswers > 0) {
             window.loseAnswers -= 1;

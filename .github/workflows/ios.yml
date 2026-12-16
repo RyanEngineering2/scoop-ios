@@ -61,7 +61,8 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/Scoop.app
           # Both extensions must be inside, with their scripts where iOS and manifest.json look for them.
-          for f in collect.js PlugIns/ScoopShare.appex/collect.js PlugIns/ScoopSafari.appex/manifest.json \
+          for f in collect.js xpage.js PlugIns/ScoopShare.appex/collect.js PlugIns/ScoopShare.appex/xpage.js \
+                   PlugIns/ScoopSafari.appex/manifest.json PlugIns/ScoopSafari.appex/xpage.js \
                    PlugIns/ScoopSafari.appex/collect.js PlugIns/ScoopSafari.appex/content.js \
                    PlugIns/ScoopSafari.appex/content.css PlugIns/ScoopSafari.appex/background.js \
                    PlugIns/ScoopSafari.appex/popup.html PlugIns/ScoopSafari.appex/popup.css \

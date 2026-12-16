@@ -28,8 +28,10 @@ enum PictureFinder {
         }
 
         do {
-            if let id = XPost.id(in: url) { return try await XPost.lookUp(id: id, page: url) }
-            if let id = PixivWork.id(in: url) { return try await PixivWork.lookUp(id: id) }
+            if let id = XPost.id(in: url) { return try await findXPost(id, page: url) }
+            if let id = PixivWork.id(in: url) {
+                return try await PixivWork.lookUp(id: id, cookies: SignIns.cookies(for: .pixiv))
+            }
         } catch {
             // Safari may be signed in and showing a post the lookup can't see.
             if let onPage, !onPage.pictures.isEmpty { return onPage }
@@ -54,6 +56,36 @@ enum PictureFinder {
             throw found.note == nil ? FindError.noPictures : FindError.noVideoFile
         }
         return found
+    }
+
+    /// X's embed address first, which is quick. If that doesn't have it all and the person signed in
+    /// to X in Scoop, X's own website, which shows what they may see there.
+    private static func findXPost(_ id: String, page: URL) async throws -> FoundPictures {
+        let cookies = SignIns.cookies(for: .x)
+        // For the simulator tests, which have no X account: straight to the website, unsigned.
+        let isTest = UserDefaults.standard.bool(forKey: "ScoopReadsXWebsite")
+        let readsWebsite = !cookies.isEmpty || isTest
+        var quick: FoundPictures?
+        if !isTest {
+            do {
+                quick = try await XPost.lookUp(id: id, page: page)
+            } catch XPost.LookupError.unavailable where readsWebsite {
+                // The website may show it.
+            } catch XPost.LookupError.videoUnavailable where readsWebsite {
+                // The same.
+            }
+        }
+        if let quick, quick.leftOut == 0 || !readsWebsite { return quick }
+
+        do {
+            let seen = try await XPage.lookUp(id: id, page: page, cookies: cookies)
+            if let quick, quick.pictures.count >= seen.pictures.count { return quick }
+            return seen
+        } catch {
+            if let quick { return quick }
+            if case XPost.LookupError.unavailable = error, !cookies.isEmpty { throw XPost.LookupError.stillUnavailable }
+            throw error
+        }
     }
 
     /// The first web link in some text, for apps that share "Look at this https://…".

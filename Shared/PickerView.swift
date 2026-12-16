@@ -7,6 +7,7 @@ struct PickerView: View {
     var close: () -> Void
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 3)]
+    @State private var signingIn: Site?
 
     var body: some View {
         NavigationStack {
@@ -31,6 +32,13 @@ struct PickerView: View {
         }
         // Share extensions don't pick up the app's accent colour by themselves.
         .tint(.scoop)
+        .sheet(item: $signingIn) { site in
+            SignInView(site: site) { isSignedIn in
+                signingIn = nil
+                if isSignedIn { model.didSignIn(to: site) }
+            }
+            .tint(.scoop)
+        }
         .task(id: model.phase) {
             // Nothing left to look at: close by itself.
             guard isFinished, model.failedCount == 0 else { return }
@@ -60,7 +68,23 @@ struct PickerView: View {
             ProgressView("Looking for pictures and videos…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
-            ContentUnavailableView("Nothing to Save", systemImage: "photo.badge.exclamationmark", description: Text(message))
+            ContentUnavailableView {
+                Label("Nothing to Save", systemImage: "photo.badge.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                if let site = model.signInSite {
+                    let isSignedIn = model.signedIn.contains(site)
+                    let title = isSignedIn ? "Sign In with Another Account" : "Sign In to \(site.name)"
+                    Button(title) { signingIn = site }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("sign-in")
+                    if isSignedIn {
+                        Button("Sign Out of \(site.name)") { model.signOut(of: site) }
+                            .font(.subheadline)
+                    }
+                }
+            }
         default:
             grid
         }
@@ -87,6 +111,12 @@ struct PickerView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding()
+            }
+            if let page = model.found?.page, let site = Site(link: page), model.signedIn.contains(site) {
+                Button("Signed in to \(site.name) · Sign Out") { model.signOut(of: site) }
+                    .font(.footnote)
+                    .padding()
+                    .disabled(model.isSaving)
             }
         }
         .safeAreaInset(edge: .bottom) { saveBar }
