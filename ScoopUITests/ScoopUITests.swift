@@ -177,7 +177,9 @@ final class ScoopUITests: XCTestCase {
         sleep(4)  // previews
         snapshot("grid")
         if let quality {
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Best ('")).firstMatch.tap()
+            // "Best (720p) · 16 MB", or the quality an earlier test picked, which the app remembers.
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Best (' OR label MATCHES '[0-9]+p( · .*)?'"))
+                .firstMatch.tap()
             sleep(1)
             snapshot("video qualities")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", quality)).firstMatch.tap()
@@ -287,6 +289,13 @@ final class ScoopUITests: XCTestCase {
         for _ in 0..<3 {
             XCUIDevice.shared.system.open(URL(string: address)!)
             XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
+            // Coming straight from Settings, Safari asks "Open this page in "Safari"?" first.
+            let question = safari.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH 'Open this page in'")).firstMatch
+            if question.waitForExistence(timeout: 5) {
+                snapshot("Safari asks to open the page")
+                safari.buttons["Open"].firstMatch.tap()
+            }
             sleep(8)
             dismiss(["Continue", "Not Now"])
             // The first page after installing can take a while to replace the start page.
