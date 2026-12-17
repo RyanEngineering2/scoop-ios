@@ -138,8 +138,13 @@ enum PixivWork {
 
     static func pictures(from data: Data, id: String) throws -> FoundPictures {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw LookupError.unavailable }
-        // Works it won't show are listed without addresses.
-        let pictures = answer.body.compactMap { $0.picture }
+        // Works it won't show are listed without addresses. In Files, each page is named the way
+        // pixiv names it: 123_p0, 123_p1…
+        let pictures = answer.body.enumerated().compactMap { index, page -> Picture? in
+            var picture = page.picture
+            picture?.fileName = "\(id)_p\(index)"
+            return picture
+        }
         guard !pictures.isEmpty else { throw LookupError.unavailable }
 
         // pixiv keeps an animation ("ugoira") as separate frames, and only lists the first one here.

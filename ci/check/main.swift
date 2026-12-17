@@ -175,6 +175,7 @@ check("pixiv pages, originals first", drawing.pictures.map { $0.candidates.map(\
     ["https://i.pximg.net/img-original/img/1_p0.png", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
     ["https://i.pximg.net/img-original/img/1_p1.jpg", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
 ])
+check("pixiv pages named as pixiv names them, in Files", drawing.pictures.map(\.fileName), ["1_p0", "1_p1"])
 check("pixiv preview", drawing.pictures[0].thumbnail?.absoluteString,
       "https://i.pximg.net/c/540x540_70/img-master/img/1_p0_master1200.jpg")
 check("pixiv downloads name the site", drawing.page.host, "www.pixiv.net")

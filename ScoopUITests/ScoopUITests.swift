@@ -187,11 +187,11 @@ final class ScoopUITests: XCTestCase {
         XCTAssertGreaterThan(count(in: save.label), first, "Load More added nothing")
         snapshot("pixiv profile, more")
 
-        let selectNone = app.buttons["Select None"]
-        selectNone.tap()
         // Load More scrolled the grid down: pick three of the tiles in view.
+        let selectNone = app.buttons["Select None"]
         let top = selectNone.frame.maxY + 30
-        let bottom = app.descendants(matching: .any)["destination"].frame.minY
+        let bottom = app.descendants(matching: .any)["destination"].firstMatch.frame.minY
+        selectNone.tap()
         let tiles = app.buttons.matching(NSPredicate(format: "label == 'Picture'"))
         var picked = 0
         for index in 0..<tiles.count where picked < 3 {
@@ -201,7 +201,7 @@ final class ScoopUITests: XCTestCase {
             picked += 1
         }
         XCTAssertEqual(save.label, "Save 3 to Files")
-        XCTAssertTrue(app.descendants(matching: .any)["folder"].label.hasSuffix("Scoop › 花月 (pixiv)"))
+        XCTAssertTrue(app.descendants(matching: .any)["folder"].firstMatch.label.hasSuffix("Scoop › 花月 (pixiv)"))
         snapshot("three picked")
         save.tap()
         waitUntilSaved(save)
@@ -220,14 +220,21 @@ final class ScoopUITests: XCTestCase {
         waitUntilSaved(save)
         // Picked once: from then on it's there without asking.
         save = open(work, arguments: ["-destination", "files"])
-        let folder = app.descendants(matching: .any)["folder"]
+        let folder = app.descendants(matching: .any)["folder"].firstMatch
         XCTAssertTrue(folder.exists && folder.label.hasPrefix("Picked › "), "No folder: \(folder.exists ? folder.label : "")")
         snapshot("folder remembered")
     }
 
     /// Without an X account, X shows only a few posts of a profile, and Scoop offers to sign in.
-    func test9cXProfileSignedOut() {
-        let save = open(xAccount, arguments: ["-ScoopDebug", "YES"])
+    func test9cXProfileSignedOut() throws {
+        let save = open(xAccount, arguments: ["-ScoopDebug", "YES"], mayFail: true)
+        if !save.exists {
+            let said = shownTexts().joined(separator: " | ")
+            XCTAssertTrue(app.buttons["sign-in"].exists, "No sign-in: \(said)")
+            // GitHub's machines get X's "Just a moment..." check instead of the profile. Phones don't.
+            if said.contains("Just a moment") { throw XCTSkip("X checked this machine instead: \(said)") }
+            return XCTFail("The grid didn't open: \(said)")
+        }
         XCTAssertGreaterThanOrEqual(count(in: save.label), 3)
         XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 5), "No sign-in for the rest")
         XCTAssertFalse(app.buttons["load-more"].exists)
@@ -240,7 +247,7 @@ final class ScoopUITests: XCTestCase {
     // MARK: - Steps
 
     /// Types a link into the app and waits for the grid.
-    private func open(_ link: String, arguments: [String] = []) -> XCUIElement {
+    private func open(_ link: String, arguments: [String] = [], mayFail: Bool = false) -> XCUIElement {
         app.launchArguments = arguments
         app.launch()
         let field = app.textFields["link"]
@@ -250,11 +257,21 @@ final class ScoopUITests: XCTestCase {
         let save = app.buttons["save"]
         if !save.waitForExistence(timeout: 60) {
             snapshot("no grid")
-            // What the sheet says instead: its last few lines.
-            let lines = app.staticTexts.allElementsBoundByIndex.suffix(3).map(\.label)
-            XCTFail("The grid didn't open: \(lines.joined(separator: " | "))")
+            if !mayFail { XCTFail("The grid didn't open: \(shownTexts().joined(separator: " | "))") }
         }
         return save
+    }
+
+    /// The last few lines on the screen, such as why the grid didn't open.
+    private func shownTexts() -> [String] {
+        guard let screen = try? app.snapshot() else { return [] }
+        var texts: [String] = []
+        func look(at element: XCUIElementSnapshot) {
+            if element.elementType == .staticText { texts.append(element.label) }
+            for child in element.children { look(at: child) }
+        }
+        look(at: screen)
+        return Array(texts.suffix(3))
     }
 
     /// 12 in "Save 12 to Photos".

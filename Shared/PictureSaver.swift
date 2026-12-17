@@ -140,7 +140,8 @@ enum PictureSaver {
               width > 2, height > 2
         else { throw SaveError.notAPicture }
 
-        let fileExtension = type.preferredFilenameExtension ?? "jpg"
+        // "jpg", which is what people know, not "jpeg".
+        let fileExtension = type.conforms(to: .jpeg) ? "jpg" : type.preferredFilenameExtension ?? "jpg"
         let file = try keep(temporary, as: fileExtension)
         return Download(
             file: file, type: type, width: width, height: height,
