@@ -1,4 +1,7 @@
+import AVFoundation
+import CoreGraphics
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 var failures = 0
@@ -88,7 +91,10 @@ check("chosen quality, then smaller, then larger", names(480), ["b", "a", "c"])
 check("quality that isn't there: next one down", names(500), ["b", "a", "c"])
 check("everything is larger: the smallest", names(100), ["a", "b", "c"])
 let moving = try XPost.pictures(from: answer(media: "[\(gif)]"), page: page)
-check("GIF is a video of the original's size", moving.pictures.map { $0.video?.versions.first?.quality }, [720])
+check("GIF: made into a GIF from its video, at the original's size",
+      moving.pictures.map { "\($0.video == nil) \($0.candidates[0].lastPathComponent) \($0.pixelWidth ?? 0)" }, ["true g.mp4 720"])
+check("...from that video", moving.pictures[0].animation,
+      Animation(source: .video(URL(string: "https://video.twimg.com/tweet_video/g.mp4")!)))
 let partly = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(streamOnly)]"), page: page)
 check("video without a file is mentioned", [partly.pictures.count, partly.note == nil ? 0 : 1], [1, 1])
 check("...and counted", [partly.leftOut, mixed.leftOut], [1, 0])
@@ -132,7 +138,7 @@ let olderWebsite = Data(#"""
    "legacy":{"extended_entities":{"media":[\#(photo("QQ"))]}}}}}}
 """#.utf8)
 let older = try XPost.pictures(fromWebsite: olderWebsite, id: "3", page: page)
-check("older website: GIF and quote", [older.pictures.count, older.pictures[0].video == nil ? 0 : 1], [2, 1])
+check("older website: GIF and quote", [older.pictures.count, older.pictures[0].animation == nil ? 0 : 1], [2, 1])
 check("older website: name", older.title, "B (@b)")
 check("website: another post", error { _ = try XPost.pictures(fromWebsite: website, id: "2", page: page) }, "unavailable")
 check("website: post X won't show", error {
@@ -141,6 +147,22 @@ check("website: post X won't show", error {
 check("website: words only", error {
     _ = try XPost.pictures(fromWebsite: Data(#"{"__typename":"Tweet","rest_id":"5","legacy":{}}"#.utf8), id: "5", page: page)
 }, "noPictures")
+
+// The Media tab's grid: no "type", no name, and videos without their files.
+let gridPost = try JSONSerialization.jsonObject(with: Data(#"""
+{"__typename":"Tweet","rest_id":"7",
+ "core":{"user_results":{"result":{"core":{"screen_name":"a"}}}},
+ "media_entities2":[{"media_url_https":"https://pbs.twimg.com/media/GG.jpg","original_info":{"width":800,"height":600}},
+                    {\#(still),"video_info":{"duration_millis":3000}}]}
+"""#.utf8)) as! [String: Any]
+let grid = XPost.ownPictures(fromWebsite: gridPost)
+check("grid: pictures without a type, not videos without their files",
+      grid.map { "\($0.id) \($0.pictures.map(\.candidates[0].lastPathComponent)) \($0.pictures.map(\.fileName))" },
+      #"7 ["GG"] [Optional("7_1")]"#)
+let emptyNew = try JSONSerialization.jsonObject(with: Data(#"""
+{"__typename":"Tweet","rest_id":"8","media_entities2":[],"legacy":{"extended_entities":{"media":[\#(photo("LL"))]}}}
+"""#.utf8)) as! [String: Any]
+check("an empty media_entities2 doesn't hide the older list", XPost.ownPictures(fromWebsite: emptyNew)?.pictures.count, 1)
 
 // MARK: pixiv
 
@@ -176,6 +198,15 @@ check("pixiv pages, originals first", drawing.pictures.map { $0.candidates.map(\
     ["https://i.pximg.net/img-original/img/1_p1.jpg", "https://i.pximg.net/img-master/img/1_p0_master1200.jpg"],
 ])
 check("pixiv pages named as pixiv names them, in Files", drawing.pictures.map(\.fileName), ["1_p0", "1_p1"])
+let ugoiraMeta = Data(#"""
+{"error":false,"message":"","body":{"src":"https://i.pximg.net/z/1_ugoira600x600.zip",
+ "originalSrc":"https://i.pximg.net/z/1_ugoira1920x1080.zip","mime_type":"image/jpeg",
+ "frames":[{"file":"000000.jpg","delay":80},{"file":"000001.jpg","delay":90}]}}
+"""#.utf8)
+check("pixiv animation: the full-size frames and their times", PixivWork.animation(fromUgoiraMeta: ugoiraMeta),
+      Animation(source: .frames(zip: URL(string: "https://i.pximg.net/z/1_ugoira1920x1080.zip")!,
+                                files: ["000000.jpg", "000001.jpg"], delays: [80, 90])))
+check("pixiv animation refused", PixivWork.animation(fromUgoiraMeta: Data(#"{"error":true,"message":"","body":[]}"#.utf8)), nil)
 check("pixiv preview", drawing.pictures[0].thumbnail?.absoluteString,
       "https://i.pximg.net/c/540x540_70/img-master/img/1_p0_master1200.jpg")
 check("pixiv downloads name the site", drawing.page.host, "www.pixiv.net")
@@ -261,6 +292,184 @@ check("...and is where the first one went", savedAgain.lastPathComponent, "1_1.j
 check("no name of its own: the site's, outside any account's folder", unnamed.lastPathComponent, "orig.jpg")
 try? FileManager.default.removeItem(at: shelf)
 
+// MARK: GIFs
+
+func solid(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, width: Int = 64, height: Int = 48) -> CGImage {
+    let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(CGColor(red: red, green: green, blue: blue, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    return context.makeImage()!
+}
+
+func colorName(middleOf image: CGImage) -> String {
+    let context = CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.interpolationQuality = .none
+    let (width, height) = (CGFloat(image.width), CGFloat(image.height))
+    context.draw(image, in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
+    let pixel = context.data!.assumingMemoryBound(to: UInt8.self)
+    let (red, green, blue) = (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+    if red > 170 && green < 90 && blue < 90 { return "red" }
+    if green > 170 && red < 90 && blue < 90 { return "green" }
+    if blue > 170 && red < 90 && green < 90 { return "blue" }
+    return "\(red),\(green),\(blue)"
+}
+
+/// A GIF as ImageIO reads it: frames, size, each frame's time in hundredths of a second, loops, colours.
+func readGIF(_ file: URL) -> (frames: Int, size: String, delays: [Int], loops: Int?, colors: [String]) {
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return (0, "", [], nil, []) }
+    let count = CGImageSourceGetCount(source)
+    var delays: [Int] = []
+    var colors: [String] = []
+    for index in 0..<count {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        let seconds = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? -1
+        delays.append(Int((seconds * 100).rounded()))
+        colors.append(CGImageSourceCreateImageAtIndex(source, index, nil).map(colorName(middleOf:)) ?? "none")
+    }
+    let whole = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+    let loops = (whole?[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFLoopCount] as? Int
+    let first = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    let size = "\(first?[kCGImagePropertyPixelWidth] as? Int ?? 0)x\(first?[kCGImagePropertyPixelHeight] as? Int ?? 0)"
+    return (count, size, delays, loops, colors)
+}
+
+let joining = try GIFMaker.Writer()
+try joining.add(solid(1, 0, 0), seconds: 0.1)
+try joining.add(solid(0, 1, 0), seconds: 0.25)
+try joining.add(solid(0, 0, 1), seconds: 0.004)
+let joined = try joining.finish()
+let joinedGIF = readGIF(joined.file)
+check("GIF: frames, size and colours", "\(joinedGIF.frames) \(joinedGIF.size) \(joinedGIF.colors)", #"3 64x48 ["red", "green", "blue"]"#)
+check("GIF: how long each frame shows, never under 2/100 s", joinedGIF.delays, [10, 25, 2])
+check("GIF: loops forever", joinedGIF.loops, 0)
+check("GIF: the size it says", [joined.width, joined.height], [64, 48])
+try? FileManager.default.removeItem(at: joined.file)
+
+func pngData(_ image: CGImage) -> Data {
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, image, nil)
+    CGImageDestinationFinalize(destination)
+    return data as Data
+}
+
+/// A zip, made the simple way: each file stored as it is, or deflated, with an extra field in its own header.
+func zipData(_ files: [(name: String, contents: Data, deflate: Bool)]) -> Data {
+    func four(_ value: Int, into data: inout Data) {
+        data.appendNumber(value & 0xFFFF)
+        data.appendNumber(value >> 16)
+    }
+    var zip = Data()
+    var list = Data()
+    for file in files {
+        let stored = file.deflate ? (try! (file.contents as NSData).compressed(using: .zlib)) as Data : file.contents
+        let name = Data(file.name.utf8)
+        let offset = zip.count
+        four(0x0403_4b50, into: &zip)
+        for value in [20, 0, file.deflate ? 8 : 0, 0, 0] { zip.appendNumber(value) }
+        four(0, into: &zip)
+        four(stored.count, into: &zip)
+        four(file.contents.count, into: &zip)
+        zip.appendNumber(name.count)
+        zip.appendNumber(4)
+        zip.append(name)
+        zip.append(contentsOf: [1, 2, 3, 4])
+        zip.append(stored)
+        four(0x0201_4b50, into: &list)
+        for value in [20, 20, 0, file.deflate ? 8 : 0, 0, 0] { list.appendNumber(value) }
+        four(0, into: &list)
+        four(stored.count, into: &list)
+        four(file.contents.count, into: &list)
+        for value in [name.count, 0, 0, 0, 0] { list.appendNumber(value) }
+        four(0, into: &list)
+        four(offset, into: &list)
+        list.append(name)
+    }
+    let listStart = zip.count
+    zip.append(list)
+    four(0x0605_4b50, into: &zip)
+    for value in [0, 0, files.count, files.count] { zip.appendNumber(value) }
+    four(list.count, into: &zip)
+    four(listStart, into: &zip)
+    zip.appendNumber(0)
+    return zip
+}
+
+let zip = try Zip(zipData([
+    ("a.txt", Data("hello".utf8), false),
+    ("b.txt", Data(String(repeating: "world ", count: 50).utf8), true),
+]))
+let zippedA = try zip.file(named: "a.txt").map { String(decoding: $0, as: UTF8.self) }
+let zippedB = try zip.file(named: "b.txt").map { String($0.count) }
+let zippedC = try zip.file(named: "c.txt")
+check("zip: files stored and deflated", [zippedA, zippedB], ["hello", "300"])
+check("zip: names, and a file it hasn't got", "\(zip.names) \(zippedC == nil)", #"["a.txt", "b.txt"] true"#)
+check("zip: not a zip", error { _ = try Zip(Data("hello, this is not a zip at all".utf8)) }, "noFrames")
+
+let framesZip = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
+try zipData([
+    ("000000.png", pngData(solid(1, 0, 0, width: 1200, height: 600)), false),
+    ("000001.png", pngData(solid(0, 1, 0, width: 1200, height: 600)), false),
+]).write(to: framesZip)
+let fromFrames = try await GIFMaker.gif(fromZip: framesZip, files: ["000000.png", "000001.png"], delays: [50, 200])
+let fromFramesGIF = readGIF(fromFrames.file)
+check("pixiv-style frames: a GIF, made smaller, timed as pixiv says",
+      "\(fromFramesGIF.frames) \(fromFramesGIF.size) \(fromFramesGIF.colors) \(fromFramesGIF.delays)",
+      #"2 1000x500 ["red", "green"] [5, 20]"#)
+check("...missing frame", await fails { _ = try await GIFMaker.gif(fromZip: framesZip, files: ["9.png"], delays: [10]) }, true)
+try? FileManager.default.removeItem(at: framesZip)
+try? FileManager.default.removeItem(at: fromFrames.file)
+
+/// A short silent MP4, like X's GIFs: so many frames a second.
+func makeVideo(_ frames: [CGImage], perSecond: Int32) async throws -> URL {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+    let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+    let (width, height) = (frames[0].width, frames[0].height)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+        kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+    ])
+    writer.add(input)
+    writer.startWriting()
+    writer.startSession(atSourceTime: .zero)
+    for (index, image) in frames.enumerated() {
+        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+        var made: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &made)
+        let buffer = made!
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: perSecond))
+    }
+    input.markAsFinished()
+    writer.endSession(atSourceTime: CMTime(value: CMTimeValue(frames.count), timescale: perSecond))
+    await writer.finishWriting()
+    return file
+}
+
+let movie = try await makeVideo(
+    Array(repeating: solid(1, 0, 0), count: 5) + Array(repeating: solid(0, 0, 1), count: 5), perSecond: 10)
+let fromVideo = try await GIFMaker.gif(fromVideo: movie)
+let fromVideoGIF = readGIF(fromVideo.file)
+check("X-style GIF from a video: a frame each 1/10 s, red then blue",
+      "\(fromVideoGIF.frames) \(fromVideoGIF.size) \(fromVideoGIF.colors.first!) \(fromVideoGIF.colors.last!) \(Set(fromVideoGIF.delays))",
+      "10 64x48 red blue [10]")
+try? FileManager.default.removeItem(at: movie)
+try? FileManager.default.removeItem(at: fromVideo.file)
+
 // MARK: What collect.js sends
 
 let collected = FoundPictures(collected: [
@@ -289,6 +498,19 @@ if CommandLine.arguments.contains("--live") {
     let liveWork = try await PixivWork.lookUp(id: "152819011")
     check("live pixiv work", liveWork.pictures.count, 4)
     check("live pixiv work's artist, for the folder", liveWork.account?.hasSuffix(" (pixiv)"), true)
+    let liveAnimation = try await PixivWork.lookUp(id: "153250765")
+    check("live pixiv animation: one GIF to make, saved straight away",
+          "\(liveAnimation.pictures.count) \(liveAnimation.isOnePost) \(liveAnimation.note == nil) \(liveAnimation.pictures.first?.fileName ?? "")",
+          "1 true true 153250765")
+    if let animation = liveAnimation.pictures.first?.animation {
+        let made = try await PictureSaver.gif(animation, page: liveAnimation.page)
+        let madeGIF = readGIF(made.file)
+        check("live pixiv animation made into a GIF", "\(madeGIF.frames) \(made.width <= 1000) \(made.name)",
+              "12 true 153250765_ugoira1920x1080.gif")
+        try? FileManager.default.removeItem(at: made.file)
+    } else {
+        check("live pixiv animation has its frames", false, true)
+    }
     let liveArtist = try await PixivWork.works(ofArtist: "34037353", cookies: [])
     check("live pixiv artist: works and name", [liveArtist.ids.count >= 40, liveArtist.name != nil], [true, true])
 

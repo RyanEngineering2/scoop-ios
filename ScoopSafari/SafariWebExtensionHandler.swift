@@ -94,7 +94,15 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             } else {
                 return ["code": "look-up", "error": "Scoop can't look up this post."]
             }
-            return ["ok": true, "pictures": found.pictures.map(describe), "note": found.note ?? ""]
+            // Safari doesn't make GIFs: it saves X's GIFs as the videos they are, and a pixiv animation's first frame.
+            let hasFrames = found.pictures.contains { picture in
+                guard case .frames? = picture.animation?.source else { return false }
+                return true
+            }
+            let note = hasFrames
+                ? "This work is an animation. Here Scoop saves its first frame; the Scoop app saves it as a GIF."
+                : found.note ?? ""
+            return ["ok": true, "pictures": found.pictures.map(describe), "note": note]
         } catch {
             return ["code": "look-up", "error": error.localizedDescription]
         }
@@ -108,6 +116,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             "ticked": picture.startsSelected,
         ]
         if let thumbnail = picture.thumbnail { entry["thumb"] = thumbnail.absoluteString }
+        if case .video(let url)? = picture.animation?.source { entry["versions"] = [["url": url.absoluteString]] }
         if let video = picture.video {
             if let seconds = video.seconds { entry["seconds"] = seconds }
             entry["versions"] = video.versions.map { version -> [String: Any] in

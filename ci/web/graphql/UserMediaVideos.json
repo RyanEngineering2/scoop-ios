@@ -1,0 +1,64 @@
+{
+ "data": {
+  "user": {
+   "result": {
+    "timeline": {
+     "timeline": {
+      "instructions": [
+       {
+        "type": "TimelineAddEntries",
+        "entries": [
+         {
+          "entryId": "tweet-203",
+          "content": {
+           "itemContent": {
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "203",
+              "core": {
+               "user_results": {
+                "result": {
+                 "core": {
+                  "screen_name": "grid"
+                 }
+                }
+               }
+              },
+              "legacy": {
+               "full_text": ""
+              },
+              "media_entities2": [
+               {
+                "media_url_https": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg",
+                "original_info": {
+                 "width": 720,
+                 "height": 1280
+                },
+                "type": "video",
+                "video_info": {
+                 "duration_millis": 3000,
+                 "variants": [
+                  {
+                   "content_type": "video/mp4",
+                   "bitrate": 950000,
+                   "url": "https://video.twimg.com/a/vid/avc1/720x1280/v.mp4"
+                  }
+                 ]
+                }
+               }
+              ]
+             }
+            }
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

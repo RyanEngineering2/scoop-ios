@@ -55,7 +55,27 @@ enum PixivWork {
             throw LookupError.stillUnavailable
         }
         if let name = await artist { found.account = folderName(for: name) }
+        // An animation: its frames, to make a GIF of. Without them, its first frame.
+        if found.pictures.first?.id.lastPathComponent.contains("_ugoira") == true,
+           let meta = try? await ask("https://www.pixiv.net/ajax/illust/\(id)/ugoira_meta", cookies: cookies),
+           let frames = Self.animation(fromUgoiraMeta: meta.0) {
+            var picture = found.pictures[0]
+            picture.animation = frames
+            picture.fileName = id
+            found.pictures = [picture]
+            found.note = nil
+            found.isOnePost = true
+        }
         return found
+    }
+
+    /// Reads ajax/illust/ID/ugoira_meta: a zip of the frames at full size ("originalSrc") or at most
+    /// 600 pixels ("src"), and each frame's file and how long it shows, in order.
+    static func animation(fromUgoiraMeta data: Data) -> Animation? {
+        guard let meta = try? JSONDecoder().decode(UgoiraMeta.self, from: data),
+              let zip = meta.body.originalSrc ?? meta.body.src, !meta.body.frames.isEmpty else { return nil }
+        return Animation(source: .frames(
+            zip: zip, files: meta.body.frames.map(\.file), delays: meta.body.frames.map(\.delay)))
     }
 
     /// The folder Files saves an artist's works into.
@@ -163,6 +183,21 @@ enum PixivWork {
 
     private struct Answer: Decodable {
         var body: [Page]
+    }
+
+    private struct UgoiraMeta: Decodable {
+        struct Body: Decodable {
+            struct Frame: Decodable {
+                var file: String
+                var delay: Int
+            }
+
+            var src: URL?
+            var originalSrc: URL?
+            var frames: [Frame]
+        }
+
+        var body: Body
     }
 
     private static func isAnswer(_ data: Data) -> Bool {

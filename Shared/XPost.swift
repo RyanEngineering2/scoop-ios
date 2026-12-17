@@ -157,7 +157,9 @@ enum XPost {
     private static func websiteMedia(of post: [String: Any]) -> [Media] {
         let legacy = post["legacy"] as? [String: Any]
         let extended = legacy?["extended_entities"] as? [String: Any]
-        let entries = post["media_entities2"] as? [Any] ?? extended?["media"] as? [Any] ?? []
+        // Whichever has something: a post can bring an empty "media_entities2".
+        let entries = [post["media_entities2"] as? [Any], extended?["media"] as? [Any]]
+            .compactMap { $0 }.first { !$0.isEmpty } ?? []
         return entries.compactMap { entry in
             guard JSONSerialization.isValidJSONObject(entry),
                   let data = try? JSONSerialization.data(withJSONObject: entry) else { return nil }
@@ -228,10 +230,12 @@ enum XPost {
             }
 
             var duration_millis: Double?
-            var variants: [File]
+            /// Left out by the profile grid.
+            var variants: [File]?
         }
 
-        var type: String
+        /// "photo", "video" or "animated_gif". The grid on a profile's Media tab leaves it out.
+        var type: String?
         /// The picture itself, or a still from the video.
         var media_url_https: URL
         var original_info: Size?
@@ -245,14 +249,29 @@ enum XPost {
             func sized(_ name: String) -> URL { URL(string: "\(base)?format=\(format)&name=\(name)")! }
 
             if let video_info {
+                let versions = versions(of: video_info)
+                // What X calls a GIF is a short, silent video, kept at video.twimg.com/tweet_video/.
+                if type == "animated_gif" || versions.contains(where: { $0.url.path.hasPrefix("/tweet_video/") }),
+                   let best = versions.first {
+                    var picture = Picture(
+                        candidates: [best.url],
+                        thumbnail: sized("small"),
+                        pixelWidth: best.width ?? original_info?.width,
+                        pixelHeight: best.height ?? original_info?.height,
+                        startsSelected: selected
+                    )
+                    picture.animation = Animation(source: .video(best.url))
+                    return picture
+                }
+                // Nil if X left the files out, as the profile grid does: a still isn't the video.
                 return Picture(
-                    versions: versions(of: video_info),
+                    versions: versions,
                     seconds: video_info.duration_millis.map { $0 / 1000 },
                     thumbnail: sized("small"),
                     startsSelected: selected
                 )
             }
-            guard type == "photo" else { return nil }
+            guard type == nil || type == "photo" else { return nil }
             return Picture(
                 candidates: [sized("orig"), sized("4096x4096"), sized("large")],
                 thumbnail: sized("small"),
@@ -264,7 +283,7 @@ enum XPost {
 
         /// The MP4 files, one for each quality. (The rest is for streaming.)
         private func versions(of info: VideoInfo) -> [Video.Version] {
-            let files = info.variants
+            let files = (info.variants ?? [])
                 .filter { $0.content_type == "video/mp4" }
                 .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
             var versions: [Video.Version] = []

@@ -56,6 +56,10 @@ final class PickerModel: ObservableObject {
     @Published private(set) var folderName = FilesFolder.name
     /// Shows the folder picker.
     @Published var isPickingFolder = false
+    /// A folder for each account in Files, or everything straight into the folder picked.
+    @Published var foldersPerAccount = FilesFolder.perAccount {
+        didSet { FilesFolder.perAccount = foldersPerAccount }
+    }
 
     /// Set for a link to someone's profile, whose posts come a batch at a time.
     @Published private(set) var profile: ProfileReader?
@@ -334,7 +338,7 @@ final class PickerModel: ObservableObject {
         problem = nil
         phase = .saving(done: 0, total: queue.count)
         let destination = self.destination
-        let account = found?.account ?? Self.siteFolder(for: page)
+        let account = foldersPerAccount ? found?.account ?? Self.siteFolder(for: page) : nil
 
         task = Task {
             var folder: OpenFolder?
@@ -390,6 +394,15 @@ final class PickerModel: ObservableObject {
     }
 
     private func download(_ picture: Picture, page: URL) -> Task<PictureSaver.Download, Error> {
+        if let animation = picture.animation {
+            let id = picture.id
+            progress[id] = 0
+            return Task {
+                try await PictureSaver.gif(animation, page: page) { [weak self] fraction in
+                    Task { @MainActor [weak self] in self?.report(fraction, for: id) }
+                }
+            }
+        }
         guard let video = picture.video else {
             return Task { try await PictureSaver.download(picture.candidates, page: page) }
         }

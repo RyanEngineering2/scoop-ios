@@ -6,6 +6,6 @@ cd "$(dirname "$0")"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-swiftc -swift-version 5 -o "$work/check" ../../Shared/Picture.swift ../../Shared/XPost.swift ../../Shared/PixivWork.swift \
+swiftc -swift-version 5 -o "$work/check" ../../Shared/Animation.swift ../../Shared/Picture.swift ../../Shared/XPost.swift ../../Shared/PixivWork.swift \
   ../../Shared/PictureSaver.swift ../../Shared/FilesFolder.swift main.swift
 "$work/check" "$@"

@@ -14,6 +14,9 @@ struct Picture: Identifiable, Hashable {
     var startsSelected = true
     /// Only set for a video.
     var video: Video?
+    /// Set for something that moves and is saved as a GIF: X's GIFs and pixiv's animations.
+    /// The candidates are then what Safari saves instead, as it doesn't make GIFs.
+    var animation: Animation?
     /// What to call the file in Files, without its ending, e.g. "1065692031626829824_1" for a post's
     /// first picture. Nil keeps the name in the site's address.
     var fileName: String?

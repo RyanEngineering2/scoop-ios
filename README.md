@@ -6,7 +6,8 @@ An iPhone app that saves every picture and video in a post or page at once. Pict
 - **Hold-tap in Safari:** hold a picture or video to get the same grid for that post, or for the whole page.
 - **Paste a link** into the app itself.
 - **Whole profiles:** share or paste a link to an X account or a pixiv artist to get all their posts, newest first, a batch at a time.
-- **Photos or Files:** pick where Save puts things. In Files, each account gets a folder of its own.
+- **Photos or Files:** pick where Save puts things. In Files, each account can get a folder of its own, or everything goes in one folder.
+- **GIFs:** X's GIFs (which X keeps as short videos) and pixiv's animations (ugoira) are saved as real GIF files.
 
 iOS doesn't let one app add gestures to another, so hold-tap works in Safari (including x.com there), not inside the X app.
 
@@ -27,7 +28,7 @@ On a Mac with Xcode, `bash scripts/mac-setup.sh` sets the project up to run stra
 3. Videos: pick a **Video quality** above the Save button. Scoop remembers it, separately for the app, the share button and Safari. "Best" always takes the largest there is.
 4. To skip tapping Save: share an X or pixiv post to Scoop once and turn on **Save posts straight away**, above the Save button. From then on, picking Scoop saves the post's own pictures and videos and closes. Those in a post it quotes are left out, as they start unticked. Turn it off in the same place, while Scoop is saving. Other sites always show the grid first, because a whole page can have a lot of pictures.
 5. Safari: **Settings › Apps › Safari › Extensions › Scoop**, turn on **Allow Extension**, and set **All Websites** to **Allow**.
-6. Files: pick **Files** next to **Save to**, above the Save button. The first time, choose a folder (**On My iPhone › Scoop** is there for this, or any other). Scoop saves there from then on, in a folder per account, such as `@NASA` or `花月 (pixiv)`, with the post's number in each file's name (`1065692031626829824_1.jpg` on X, `152819011_p0.jpg` on pixiv). Saving the same post twice doesn't make copies. **Change** picks another folder. The app and the share button each remember their own folder. Safari's hold-tap only saves to Photos; its sheet has a link that opens the post in the app.
+6. Files: pick **Files** next to **Save to**, above the Save button. The first time, choose a folder (**On My iPhone › Scoop** is there for this, or any other). Scoop saves there from then on, in a folder per account, such as `@NASA` or `花月 (pixiv)` (turn off **Folder for each account** to put everything straight into the folder you picked), with the post's number in each file's name (`1065692031626829824_1.jpg` on X, `152819011_p0.jpg` on pixiv). Saving the same post twice doesn't make copies. **Change** picks another folder. The app and the share button each remember their own folder. Safari's hold-tap only saves to Photos; its sheet has a link that opens the post in the app.
 7. Profiles: share someone's profile from X or pixiv to Scoop, or paste its link. The grid shows the pictures and videos of their newest posts; **Load More** at the end brings older ones. pixiv works without signing in, apart from R-18 works. X only shows a few posts of a profile to people who aren't signed in, so sign in to X in Scoop for the rest (see 8). Scoop reads X's Media tab the way you would scroll it, and X limits how many posts an account can see a day.
 8. Sensitive and R-18 posts: X and pixiv only show these to people who are signed in, and iOS doesn't let Scoop use the X or pixiv app's sign-in. When a post doesn't load, Scoop offers **Sign In to X** or **Sign In to pixiv**: the site's own sign-in page, inside Scoop. You only do this once. Your password goes only to the site. Scoop keeps the sign-in in the iPhone's keychain and only uses it to look up posts on that site. To sign out, tap **Signed in to … · Sign Out** under the grid of a post from that site. The share button and the app each keep their own sign-in, because iOS keeps their storage apart. Signing in with Google may not work inside an app. Use your email or username and password, or Apple, instead.
    - X: to see posts marked sensitive, your X account also needs **Display media that may contain sensitive content** turned on (X's **Settings › Privacy and safety › Content you see**).
@@ -41,10 +42,10 @@ Hold-tap replaces Safari's own menu for pictures. To get that menu back on a sit
 - **Deleted posts**, and private ones your account can't see, don't work, signed in or not.
 - **The sign-in is only tested as far as the sign-in page** (in the simulator, which has no X or pixiv account). Reading posts through X's website is tested without an account.
 - **X profiles beyond the first few posts are untested,** for the same reason: they need an account. If X shows a page Scoop doesn't expect, the grid just stops loading more. The first few, signed out, can't be tried in the simulator either, because X shows GitHub's machines a "Just a moment..." check instead of the profile; a phone gets the posts.
-- **pixiv animations in a profile** are left out (opened on their own, you get the first frame).
+- **pixiv animations in a profile** are left out only if pixiv doesn't hand out their frames.
 - **Streamed video.** On X you get every video. On other sites, Scoop can only save a video that the page offers as an MP4 or MOV file. Sites that stream it in pieces (YouTube, Netflix and many others), or only have WebM, don't work; Scoop says so when it finds one.
 - **Video quality** can only be chosen where a site has more than one. X usually has three or four.
-- **pixiv animations** (ugoira): you only get the first frame.
+- **GIFs are made on the phone**, at most 1000 pixels wide or tall and 25 frames a second, so a long or large animation takes a few seconds and the file can be big. Safari's hold-tap doesn't make GIFs: it saves X's GIFs as the MP4s they are, and a pixiv animation's first frame.
 - **The X and pixiv lookups are unofficial.** They use the addresses X's embedded posts and pixiv's own website use, and, when you're signed in, X's website itself. Either site could change them.
 - **A site may not have a larger version,** or may refuse to hand it out. Scoop then saves the best one it can get. After saving, each picture shows the size you got.
 
@@ -60,6 +61,7 @@ Hold-tap replaces Safari's own menu for pictures. To get that menu back on a sit
 | `Shared/FilesFolder.swift` | Remembering the folder you picked in Files, and saving into it. |
 | `Shared/PictureFinder.swift` | Picks the X or pixiv lookup, the list Safari passed on, or loading the page in a hidden web view. |
 | `Shared/PictureSaver.swift` | Downloads the best version that works, or the video quality you picked, and adds the original file to Photos (or Files). |
+| `Shared/Animation.swift` | Makes GIFs, a frame at a time, from X's GIF videos and from the zip of frames pixiv keeps an animation in. |
 | `Shared/PickerView.swift` | The grid, used by the app and the share button. |
 | `ScoopShare/` | The share button. |
 | `ScoopSafari/` | The Safari extension: `content.js` draws the hold-tap sheet, and the Swift handler saves. |

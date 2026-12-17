@@ -88,6 +88,58 @@ enum PictureSaver {
         throw firstError ?? (isVideo ? SaveError.notAVideo : SaveError.notAPicture)
     }
 
+    /// Downloads something that moves and makes a GIF of it: X's GIFs come as short videos, pixiv's
+    /// animations as a zip of frames.
+    static func gif(
+        _ animation: Animation, page: URL?, progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> Download {
+        // Half the bar for downloading, half for making the GIF.
+        let downloading: (@Sendable (Double) -> Void)? = progress.map { report in { report($0 / 2) } }
+        let making: (@Sendable (Double) -> Void)? = progress.map { report in { report(0.5 + $0 / 2) } }
+        let made: (file: URL, width: Int, height: Int)
+        let address: URL
+        switch animation.source {
+        case .video(let url):
+            address = url
+            let video = try await download([url], page: page, isVideo: true, progress: downloading)
+            defer { try? FileManager.default.removeItem(at: video.file) }
+            made = try await GIFMaker.gif(fromVideo: video.file, progress: making)
+        case .frames(let zip, let files, let delays):
+            address = zip
+            let file = try await downloadFile(zip, page: page, progress: downloading)
+            defer { try? FileManager.default.removeItem(at: file) }
+            made = try await GIFMaker.gif(fromZip: file, files: files, delays: delays, progress: making)
+        }
+        return Download(
+            file: made.file, type: .gif, width: made.width, height: made.height,
+            name: name(for: address, fallback: "Animation", fileExtension: "gif"))
+    }
+
+    /// Downloads a file as it is, such as a zip.
+    private static func downloadFile(
+        _ url: URL, page: URL?, progress: (@Sendable (Double) -> Void)?
+    ) async throws -> URL {
+        var firstError: Error?
+        for attempt in 0..<2 {
+            do {
+                let (temporary, response) = try await session.download(
+                    for: request(for: url, page: page), delegate: progress.map { ProgressWatcher($0) })
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200..<300).contains(status) else {
+                    try? FileManager.default.removeItem(at: temporary)
+                    throw SaveError.server(status)
+                }
+                return try keep(temporary, as: url.pathExtension.isEmpty ? "data" : url.pathExtension)
+            } catch {
+                try Task.checkCancellation()
+                firstError = firstError ?? error
+                guard attempt == 0, isTemporary(error) else { break }
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+        throw firstError ?? SaveError.server(0)
+    }
+
     private static func isTemporary(_ error: Error) -> Bool {
         if case SaveError.server(let code) = error { return code == 429 || code >= 500 }
         return error is URLError

@@ -87,8 +87,8 @@ final class PixivProfile: ProfileReader {
                 : "\(works) hidden even with your sign-in. For R-18 works, turn them on in pixiv's settings (Viewing restrictions).")
         }
         if animations > 0 {
-            parts.append("\(animations == 1 ? "1 animation was" : "\(animations) animations were") left out: "
-                + "Scoop can only save an animation's first frame. Open it on its own to get that.")
+            parts.append("\(animations == 1 ? "1 animation" : "\(animations) animations") didn't load as a GIF "
+                + "and \(animations == 1 ? "was" : "were") left out.")
         }
         if failed > 0 {
             parts.append("\(failed == 1 ? "1 work" : "\(failed) works") didn't load.")
@@ -143,7 +143,9 @@ final class PixivProfile: ProfileReader {
         for attempt in 0..<2 {
             do {
                 let found = try await PixivWork.lookUp(id: id, cookies: cookies, withArtist: false)
-                if found.pictures.first?.id.lastPathComponent.contains("_ugoira") == true { return .animation }
+                // An animation whose frames pixiv didn't hand out: only its first frame came.
+                if let first = found.pictures.first, first.animation == nil,
+                   first.id.lastPathComponent.contains("_ugoira") { return .animation }
                 return .pictures(found.pictures)
             } catch PixivWork.LookupError.unavailable {
                 return .restricted

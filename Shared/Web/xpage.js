@@ -19,8 +19,17 @@
   const LIMIT = 300;        // posts kept; a long scroll down a timeline brings thousands
   const posts = new Map();  // ID -> the post as X sent it
 
-  const mediaCount = (post) => (post.media_entities2 || post.legacy?.extended_entities?.media || []).length;
+  // A post can bring an empty "media_entities2" and have its pictures in "legacy".
+  const mediaOf = (post) =>
+    [post.media_entities2, post.legacy?.extended_entities?.media].find((list) => Array.isArray(list) && list.length) || [];
+  const mediaCount = (post) => mediaOf(post).length;
+  // The Media tab's grid sends a video's length but not its files: another answer brings them.
+  const lacksVideo = (post) => mediaOf(post).some((media) => media?.video_info && !media.video_info.variants?.length);
+  // How much of a post X sent: the same post can come whole, or cut down (as in the Media tab's grid).
+  const fullness = (post) => mediaCount(post) * 1000 + (lacksVideo(post) ? 0 : 500) + Object.keys(post).length;
   const taken = new Set();  // IDs already handed on by take()
+  const cameAt = new Map();  // ID -> when it first came, for posts still waiting for a video's files
+  const WAIT = 4000;  // how long take() holds such a post back before handing on what it has
 
   function authorOf(post) {
     const user = post.core?.user_results?.result;
@@ -33,34 +42,62 @@
   function keep(id, post) {
     const known = posts.get(id);
     // The same post can come several times, sometimes cut short. Keep the fullest.
-    if (known?.__typename === "Tweet" && (post.__typename !== "Tweet" || mediaCount(known) >= mediaCount(post))) return;
+    if (known?.__typename === "Tweet" && (post.__typename !== "Tweet" || fullness(known) >= fullness(post))) return;
     posts.delete(id);
     posts.set(id, post);
-    if (posts.size > LIMIT) posts.delete(posts.keys().next().value);
+    if (!cameAt.has(id)) cameAt.set(id, Date.now());
+    if (posts.size > LIMIT) {
+      const oldest = posts.keys().next().value;
+      posts.delete(oldest);
+      cameAt.delete(oldest);
+    }
   }
 
-  // Posts can sit anywhere in X's answers. Each has an ID ("rest_id") and a type.
-  function look(value, depth = 0) {
+  // A post's number: its "rest_id", or else from its "id", which is "Tweet:123" in base64. The
+  // Media tab's grid leaves out both, and only its place in the timeline ("…-tweet-123") says.
+  function idOf(post, place) {
+    if (typeof post.rest_id === "string") return post.rest_id;
+    if (typeof post.id === "string") {
+      try {
+        const found = /^Tweet:(\d+)$/.exec(atob(post.id));
+        if (found) return found[1];
+      } catch (error) { /* not base64 */ }
+    }
+    return place;
+  }
+
+  // Posts can sit anywhere in X's answers. Each has a type, and usually an ID ("rest_id").
+  // `place` is the number in the timeline entry above, for the first post inside it.
+  function look(value, depth = 0, place = null) {
     if (!value || typeof value !== "object" || depth > 80) return;
     if (Array.isArray(value)) {
-      for (const item of value) look(item, depth + 1);
+      for (const item of value) look(item, depth + 1, place);
       return;
     }
+    const entry = typeof value.entryId === "string" && /(?:^|-)tweet-(\d+)$/.exec(value.entryId);
+    if (entry) place = entry[1];
     const type = value.__typename;
-    if (type === "Tweet" && typeof value.rest_id === "string") keep(value.rest_id, value);
+    if (type === "Tweet") {
+      const id = idOf(value, place);
+      if (id) keep(id, value.rest_id === id ? value : { ...value, rest_id: id });
+      place = null;  // what's inside, such as a quoted post, isn't this entry's post
+    }
     // A post with a notice on it, such as one marked sensitive, comes wrapped, sometimes without its type.
-    if (type === "TweetWithVisibilityResults" && typeof value.tweet?.rest_id === "string") {
-      keep(value.tweet.rest_id, { __typename: "Tweet", ...value.tweet });
+    if (type === "TweetWithVisibilityResults" && value.tweet && typeof value.tweet === "object") {
+      const id = idOf(value.tweet, place);
+      if (id) keep(id, { __typename: "Tweet", ...value.tweet, rest_id: id });
+      place = null;
     }
     // A post that X won't show has no ID of its own: the wrapper around it has.
     if (typeof value.rest_id === "string" && /^Tweet(Tombstone|Unavailable)$/.test(value.result?.__typename || "")) {
       keep(value.rest_id, value.result);
     }
-    for (const key in value) look(value[key], depth + 1);
+    for (const key in value) look(value[key], depth + 1, place);
   }
 
   function read(text) {
-    if (typeof text !== "string" || !text.includes("rest_id")) return;
+    // Every kind of post says "Tweet" somewhere; the Media tab's grid doesn't say "rest_id".
+    if (typeof text !== "string" || !text.includes("Tweet")) return;
     try {
       look(JSON.parse(text));
     } catch (error) { /* not JSON */ }
@@ -107,7 +144,7 @@
 
   function readScript(script) {
     const source = script.textContent;
-    if (!source || !source.includes("rest_id")) return;
+    if (!source || !source.includes("Tweet")) return;
     for (const [, inner] of source.matchAll(QUOTED_OBJECT)) {
       try {
         // Script quotes allow two ways of writing a character that JSON doesn't.
@@ -150,9 +187,11 @@
     },
     take(name) {
       const wanted = String(name).toLowerCase();
+      const now = Date.now();
       const fresh = [...posts.values()].filter((post) =>
         post.__typename === "Tweet" && !taken.has(post.rest_id) && mediaCount(post) > 0 &&
-        authorOf(post).toLowerCase() === wanted);
+        authorOf(post).toLowerCase() === wanted &&
+        (!lacksVideo(post) || now - (cameAt.get(post.rest_id) ?? 0) >= WAIT));
       for (const post of fresh) taken.add(post.rest_id);
       return JSON.stringify(fresh.sort(newerFirst));
     },

@@ -220,7 +220,8 @@ struct PickerView: View {
         .font(.subheadline)
         .disabled(model.isSaving)
         if model.destination == .files, let folder = model.folderName {
-            let place = model.found?.account.map { "\(folder) › \($0)" } ?? folder
+            let account = model.foldersPerAccount ? model.found?.account : nil
+            let place = account.map { "\(folder) › \($0)" } ?? folder
             HStack {
                 Label(place, systemImage: "folder")
                     .lineLimit(1)
@@ -235,6 +236,10 @@ struct PickerView: View {
             }
             .font(.subheadline)
             .disabled(model.isSaving)
+            Toggle("Folder for each account", isOn: $model.foldersPerAccount)
+                .accessibilityIdentifier("per-account")
+                .font(.subheadline)
+                .disabled(model.isSaving)
         }
     }
 
@@ -353,9 +358,9 @@ private struct PictureTile: View {
     }
 
     private var spokenName: String {
-        let kind = picture.video == nil ? "Picture" : "Video"
+        let kind = picture.animation != nil ? "GIF" : picture.video == nil ? "Picture" : "Video"
         if picture.altText.isEmpty { return kind }
-        return picture.video == nil ? picture.altText : "\(kind), \(picture.altText)"
+        return kind == "Picture" ? picture.altText : "\(kind), \(picture.altText)"
     }
 
     @ViewBuilder private var badge: some View {
@@ -388,9 +393,11 @@ private struct PictureTile: View {
         if let size = pixelSize { caption(Text(verbatim: "\(size.0) × \(size.1)")) }
     }
 
-    /// Marks a video, with its length if the site says.
+    /// Marks a video, with its length if the site says, and a GIF.
     @ViewBuilder private var videoLabel: some View {
-        if let video = picture.video {
+        if picture.animation != nil {
+            caption(Text(verbatim: "GIF"))
+        } else if let video = picture.video {
             caption(HStack(spacing: 3) {
                 Image(systemName: "play.fill")
                 if let seconds = video.seconds {

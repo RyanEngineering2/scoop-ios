@@ -292,6 +292,17 @@ window.checks = (async () => {
   check("...each handed on once", taken("Pics"), []);
   check("...someone else's are theirs", taken("other"), ["102"]);
   check("...and an older answer's post by the same account", taken("b"), ["88"]);
+  // The Media tab's grid: posts without "rest_id", pictures without "type", videos without files.
+  await fetch("/ci/web/graphql/UserMediaGrid.json");
+  await wait(50);
+  check("Grid: posts known by their ID or their place, not a repost inside", taken("grid"), ["202", "201"]);
+  check("...holding back the videos that came without their files", scoopXPage.get("203") != null, true);
+  await fetch("/ci/web/graphql/UserMediaVideos.json");
+  await wait(50);
+  check("...until another answer brings them", taken("grid"), ["203"]);
+  check("...which replace the grid's copy", JSON.parse(scoopXPage.get("203")).media_entities2[0].video_info.variants.length, 1);
+  await wait(4100);
+  check("...or a while has gone by", taken("grid"), ["204"]);
 
   // As on X, where only the app part can tell where the video is.
   const realLink = ScoopFinder.postLink;

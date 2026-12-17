@@ -34,6 +34,13 @@ enum FilesFolder {
         return folder
     }
 
+    /// Whether each account's files go into a folder of their own inside the one picked. On unless
+    /// turned off.
+    static var perAccount: Bool {
+        get { UserDefaults.standard.object(forKey: "filesFolderPerAccount") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "filesFolderPerAccount") }
+    }
+
     static var isChosen: Bool { usesDocuments || UserDefaults.standard.data(forKey: key) != nil }
 
     /// The folder's name, to show next to the Save button.

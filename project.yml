@@ -114,6 +114,7 @@ targets:
         excludes:
           - "Web/**"
       # Only what's needed to look up posts and save: this part has no screens.
+      - path: Shared/Animation.swift
       - path: Shared/Picture.swift
       - path: Shared/PictureSaver.swift
       - path: Shared/PixivWork.swift
