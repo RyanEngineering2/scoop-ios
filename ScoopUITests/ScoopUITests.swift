@@ -22,6 +22,8 @@ final class ScoopUITests: XCTestCase {
     private let pixivArtist = "https://www.pixiv.net/en/users/34037353"
     /// An X account whose newest posts have pictures.
     private let xAccount = "https://x.com/NASA"
+    /// A pixiv animation (ugoira) of 12 frames, which anyone can see.
+    private let animation = "https://www.pixiv.net/artworks/153250765"
 
     private let app = XCUIApplication()
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
@@ -242,6 +244,22 @@ final class ScoopUITests: XCTestCase {
         snapshot("X profile, signed out")
         app.swipeUp()
         snapshot("X profile, signed out, end")
+    }
+
+    /// A pixiv animation made into a GIF, saved straight into the folder picked: no folder for the artist.
+    func test9dAnimationAsGIFToFiles() {
+        let save = open(animation, arguments: ["-ScoopFilesInDocuments", "YES", "-destination", "files"])
+        XCTAssertTrue(app.buttons["GIF"].waitForExistence(timeout: 5), "No GIF tile")
+        let perAccount = app.switches["per-account"]
+        XCTAssertTrue(perAccount.exists, "No switch for a folder per account")
+        // The switch itself is at the row's end; a tap in the middle can miss it.
+        if perAccount.value as? String == "1" { perAccount.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        XCTAssertEqual(perAccount.value as? String, "0")
+        XCTAssertEqual(app.descendants(matching: .any)["folder"].firstMatch.label, "Saves in Scoop")
+        sleep(2)  // preview
+        snapshot("animation")
+        save.tap()
+        waitUntilSaved(save)
     }
 
     // MARK: - Steps

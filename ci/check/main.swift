@@ -400,15 +400,15 @@ func zipData(_ files: [(name: String, contents: Data, deflate: Bool)]) -> Data {
     return zip
 }
 
-let zip = try Zip(zipData([
+let smallZip = try Zip(zipData([
     ("a.txt", Data("hello".utf8), false),
     ("b.txt", Data(String(repeating: "world ", count: 50).utf8), true),
 ]))
-let zippedA = try zip.file(named: "a.txt").map { String(decoding: $0, as: UTF8.self) }
-let zippedB = try zip.file(named: "b.txt").map { String($0.count) }
-let zippedC = try zip.file(named: "c.txt")
+let zippedA = try smallZip.file(named: "a.txt").map { String(decoding: $0, as: UTF8.self) }
+let zippedB = try smallZip.file(named: "b.txt").map { String($0.count) }
+let zippedC = try smallZip.file(named: "c.txt")
 check("zip: files stored and deflated", [zippedA, zippedB], ["hello", "300"])
-check("zip: names, and a file it hasn't got", "\(zip.names) \(zippedC == nil)", #"["a.txt", "b.txt"] true"#)
+check("zip: names, and a file it hasn't got", "\(smallZip.names) \(zippedC == nil)", #"["a.txt", "b.txt"] true"#)
 check("zip: not a zip", error { _ = try Zip(Data("hello, this is not a zip at all".utf8)) }, "noFrames")
 
 let framesZip = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
