@@ -221,7 +221,7 @@ final class ScoopUITests: XCTestCase {
         // Picked once: from then on it's there without asking.
         save = open(work, arguments: ["-destination", "files"])
         let folder = app.descendants(matching: .any)["folder"].firstMatch
-        XCTAssertTrue(folder.exists && folder.label.hasPrefix("Picked › "), "No folder: \(folder.exists ? folder.label : "")")
+        XCTAssertTrue(folder.exists && folder.label.hasPrefix("Saves in Picked › "), "No folder: \(folder.exists ? folder.label : "")")
         snapshot("folder remembered")
     }
 

@@ -220,10 +220,14 @@ struct PickerView: View {
         .font(.subheadline)
         .disabled(model.isSaving)
         if model.destination == .files, let folder = model.folderName {
+            let place = model.found?.account.map { "\(folder) › \($0)" } ?? folder
             HStack {
-                Label(model.found?.account.map { "\(folder) › \($0)" } ?? folder, systemImage: "folder")
+                Label(place, systemImage: "folder")
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    // One element, without the icon's own name.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Saves in \(place)")
                     .accessibilityIdentifier("folder")
                 Spacer()
                 Button("Change") { model.changeFolder() }
