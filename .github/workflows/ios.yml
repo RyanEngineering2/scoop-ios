@@ -120,6 +120,14 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
 
+      # What X's server sends this machine for a profile, signed out, as the app's hidden page asks.
+      - name: Ask X for a profile
+        continue-on-error: true
+        run: |
+          curl -s -A "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" \
+            -o x-profile.html -w "%{http_code} %{url_effective} %{size_download} bytes\n" https://x.com/NASA
+          echo "posts in it: $(grep -oE 'rest_id[^0-9]{1,8}[0-9]{15,}' x-profile.html | sort -u | wc -l)"
+
       - name: Build and run the UI tests
         env:
           TESTS: ${{ inputs.tests }}

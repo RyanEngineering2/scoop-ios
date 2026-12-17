@@ -187,9 +187,19 @@ final class ScoopUITests: XCTestCase {
         XCTAssertGreaterThan(count(in: save.label), first, "Load More added nothing")
         snapshot("pixiv profile, more")
 
-        app.buttons["Select None"].tap()
+        let selectNone = app.buttons["Select None"]
+        selectNone.tap()
+        // Load More scrolled the grid down: pick three of the tiles in view.
+        let top = selectNone.frame.maxY + 30
+        let bottom = app.descendants(matching: .any)["destination"].frame.minY
         let tiles = app.buttons.matching(NSPredicate(format: "label == 'Picture'"))
-        for index in 0..<3 { tiles.element(boundBy: index).tap() }
+        var picked = 0
+        for index in 0..<tiles.count where picked < 3 {
+            let tile = tiles.element(boundBy: index)
+            guard tile.frame.minY > top, tile.frame.maxY < bottom, tile.isHittable else { continue }
+            tile.tap()
+            picked += 1
+        }
         XCTAssertEqual(save.label, "Save 3 to Files")
         XCTAssertTrue(app.descendants(matching: .any)["folder"].label.hasSuffix("Scoop › 花月 (pixiv)"))
         snapshot("three picked")
@@ -197,35 +207,27 @@ final class ScoopUITests: XCTestCase {
         waitUntilSaved(save)
     }
 
-    /// The folder picker, the first time Files is chosen.
+    /// The folder picker, the first time Files is chosen, then saving into a folder picked once.
+    /// The picker runs apart from the app, where the tests can't reach, so a launch argument picks
+    /// a folder for them the way the picker hands it over.
     func test9bFolderPicker() {
-        let save = open(work, arguments: ["-destination", "files"])
+        var save = open(work, arguments: ["-destination", "files"])
         save.tap()
         sleep(4)
         snapshot("folder picker")
-        let onPhone = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'On My iPhone'")).firstMatch
-        if !onPhone.waitForExistence(timeout: 5) {
-            // It may open in a folder: the places are one step back.
-            app.navigationBars.buttons.firstMatch.tap()
-            sleep(2)
-            snapshot("folder picker, back")
-        }
-        XCTAssertTrue(onPhone.waitForExistence(timeout: 10), "No On My iPhone in the folder picker")
-        onPhone.tap()
-        sleep(2)
-        snapshot("On My iPhone")
-        let scoopFolder = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Scoop'")).firstMatch
-        XCTAssertTrue(scoopFolder.waitForExistence(timeout: 10), "No Scoop folder in On My iPhone")
-        scoopFolder.tap()
-        sleep(2)
-        snapshot("Scoop's folder")
-        app.buttons["Open"].firstMatch.tap()
+        save = open(work, arguments: ["-destination", "files", "-ScoopPicksFolder", "YES"])
+        save.tap()
         waitUntilSaved(save)
+        // Picked once: from then on it's there without asking.
+        save = open(work, arguments: ["-destination", "files"])
+        let folder = app.descendants(matching: .any)["folder"]
+        XCTAssertTrue(folder.exists && folder.label.hasPrefix("Picked › "), "No folder: \(folder.exists ? folder.label : "")")
+        snapshot("folder remembered")
     }
 
     /// Without an X account, X shows only a few posts of a profile, and Scoop offers to sign in.
     func test9cXProfileSignedOut() {
-        let save = open(xAccount)
+        let save = open(xAccount, arguments: ["-ScoopDebug", "YES"])
         XCTAssertGreaterThanOrEqual(count(in: save.label), 3)
         XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 5), "No sign-in for the rest")
         XCTAssertFalse(app.buttons["load-more"].exists)
@@ -246,7 +248,12 @@ final class ScoopUITests: XCTestCase {
         field.tap()
         field.typeText(link + "\n")
         let save = app.buttons["save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 60), "The grid didn't open")
+        if !save.waitForExistence(timeout: 60) {
+            snapshot("no grid")
+            // What the sheet says instead: its last few lines.
+            let lines = app.staticTexts.allElementsBoundByIndex.suffix(3).map(\.label)
+            XCTFail("The grid didn't open: \(lines.joined(separator: " | "))")
+        }
         return save
     }
 

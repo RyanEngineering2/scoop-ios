@@ -324,7 +324,7 @@ final class PickerModel: ObservableObject {
         guard !isSaving, let page = found?.page else { return }
         if destination == .files && !FilesFolder.isChosen {
             savesAfterPicking = true
-            isPickingFolder = true
+            if let folder = FilesFolder.pickedInTests { useFolder(folder) } else { isPickingFolder = true }
             return
         }
         let queue = chosen.filter { picture in

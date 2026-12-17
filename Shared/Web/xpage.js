@@ -6,6 +6,7 @@
 //   window.scoopXPage.get(id)      the post as X sent it, as JSON text, or null
 //   window.scoopXPage.take(name)   the posts by @name with pictures or videos that arrived since the
 //                                  last time, newest first, as JSON text: for reading a whole profile
+//   window.scoopXPage.count()      how many posts it holds, of anyone's
 //
 // In Safari, content.js asks with a "scoop-x-ask" event on document, whose detail is the post's ID.
 // The answer is a "scoop-x-post" event whose detail is { id, post } as JSON text.
@@ -154,6 +155,9 @@
         authorOf(post).toLowerCase() === wanted);
       for (const post of fresh) taken.add(post.rest_id);
       return JSON.stringify(fresh.sort(newerFirst));
+    },
+    count() {
+      return posts.size;
     },
   };
 

@@ -25,6 +25,15 @@ enum FilesFolder {
     private static var usesDocuments: Bool { UserDefaults.standard.bool(forKey: "ScoopFilesInDocuments") }
     private static var documents: URL { URL.documentsDirectory }
 
+    /// For the simulator tests, which can't reach into Apple's folder picker: a folder in the app's
+    /// Documents, as if picked there.
+    static var pickedInTests: URL? {
+        guard UserDefaults.standard.bool(forKey: "ScoopPicksFolder") else { return nil }
+        let folder = documents.appending(path: "Picked", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
     static var isChosen: Bool { usesDocuments || UserDefaults.standard.data(forKey: key) != nil }
 
     /// The folder's name, to show next to the Save button.

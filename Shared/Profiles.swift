@@ -177,6 +177,8 @@ final class XProfile: NSObject, ProfileReader, WKNavigationDelegate {
     private var seen: Set<String> = []
     private var started = false
     private var failure: Error?
+    /// Where X's website tried to take the page instead, if it did.
+    private var wentTo: URL?
     private(set) var account: String
     private(set) var hasMore = true
     private(set) var note: String?
@@ -215,10 +217,14 @@ final class XProfile: NSObject, ProfileReader, WKNavigationDelegate {
                 + "for now: try again later."
         }
         if found.isEmpty && seen.isEmpty {
-            let reason = cookies.isEmpty
+            var reason = cookies.isEmpty
                 ? "X didn't show any posts from \(account) to Scoop. Sign in to X to see the whole profile."
                 : "No posts with pictures or videos came from \(account). The account may be private or not exist, "
                     + "or X may be limiting how much it shows for now."
+            if cookies.isEmpty, let wentTo, Self.isSignIn(wentTo.path) {
+                reason = "X only shows \(account)'s posts to people who are signed in. Sign in to X to see them."
+            }
+            if UserDefaults.standard.bool(forKey: "ScoopDebug") { reason += await whatHappened() }
             throw Profiles.ProfileError.nothing(reason, signIn: .x)
         }
         return found
@@ -231,10 +237,7 @@ final class XProfile: NSObject, ProfileReader, WKNavigationDelegate {
         for _ in 0..<80 {
             try await Task.sleep(for: .milliseconds(500))
             if let failure { throw failure }
-            let path = webView.url?.path.lowercased() ?? ""
-            if !cookies.isEmpty, ["/login", "/i/flow/login", "/i/jf/onboarding"].contains(where: { path.hasPrefix($0) }) {
-                throw XPost.LookupError.signInExpired
-            }
+            if !cookies.isEmpty, Self.isSignIn(webView.url?.path ?? "") { throw XPost.LookupError.signInExpired }
             let new = await take()
             found += new
             if !new.isEmpty { quiet = 0 } else if !webView.isLoading { quiet += 1 }
@@ -268,12 +271,45 @@ final class XProfile: NSObject, ProfileReader, WKNavigationDelegate {
             "window.scrollBy(0, -600); setTimeout(() => window.scrollTo(0, document.documentElement.scrollHeight), 250); 0")
     }
 
+    /// For the simulator tests: what the hidden page shows, to tell why nothing came.
+    private func whatHappened() async -> String {
+        let page = try? await webView.callAsyncJavaScript(
+            "return [window.scoopXPage ? window.scoopXPage.count() : -1, document.title, "
+                + "(document.body ? document.body.innerText : '').slice(0, 200)]",
+            arguments: [:], in: nil, contentWorld: .page) as? [Any]
+        return " [Test: at \(webView.url?.absoluteString ?? "nothing"), X tried \(wentTo?.absoluteString ?? "nothing"), "
+            + "loading \(webView.isLoading), page \(page.map { "\($0)" } ?? "didn't answer")]"
+    }
+
+    private static func isSignIn(_ path: String) -> Bool {
+        let path = path.lowercased()
+        return ["/login", "/i/flow/login", "/i/jf/onboarding", "/i/flow/signup"].contains { path.hasPrefix($0) }
+    }
+
+    /// A page of this profile: x.com/NASA, x.com/NASA/media…
+    private func isProfile(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(),
+              ["x.com", "twitter.com"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return false }
+        return url.pathComponents.dropFirst().first?.lowercased() == handle.lowercased()
+    }
+
     func stop() {
         webView.stopLoading()
     }
 
+    /// X's website may send people on to its sign-in page, or elsewhere, which would lose the posts
+    /// the profile already brought. The page stays on the profile.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
+              url.scheme != "about", !isProfile(url) else { return .allow }
+        wentTo = url
+        if !cookies.isEmpty && Self.isSignIn(url.path) { failure = XPost.LookupError.signInExpired }
+        return .cancel
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        guard (error as? URLError)?.code != .cancelled else { return }
+        // Stopped on purpose, or by Scoop staying on the profile (see above).
+        guard (error as? URLError)?.code != .cancelled, wentTo == nil else { return }
         failure = error
     }
 }
