@@ -1,4 +1,6 @@
 import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
 
 /// The grid of pictures and videos with ticks and one Save button. Used by the app and the share button.
 struct PickerView: View {
@@ -32,6 +34,22 @@ struct PickerView: View {
         }
         // Share extensions don't pick up the app's accent colour by themselves.
         .tint(.scoop)
+        .fileImporter(isPresented: $model.isPickingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let folder): model.useFolder(folder)
+            case .failure: model.folderPickerClosed()
+            }
+        }
+        .background {
+            // X's profile page, which WebKit only keeps loading while it's in a window.
+            if let page = model.hiddenPage {
+                HiddenPage(webView: page)
+                    .frame(width: 390, height: 844)
+                    .opacity(0.02)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .sheet(item: $signingIn) { site in
             SignInView(site: site) { isSignedIn in
                 signingIn = nil
@@ -40,8 +58,8 @@ struct PickerView: View {
             .tint(.scoop)
         }
         .task(id: model.phase) {
-            // Nothing left to look at: close by itself.
-            guard isFinished, model.failedCount == 0 else { return }
+            // Nothing left to look at: close by itself. A profile may have more to load.
+            guard isFinished, model.failedCount == 0, !model.canLoadMore else { return }
             try? await Task.sleep(for: .seconds(1.6))
             if !Task.isCancelled { close() }
         }
@@ -92,6 +110,14 @@ struct PickerView: View {
 
     private var grid: some View {
         ScrollView {
+            if model.profile != nil, let account = model.found?.account {
+                Text("Posts by \(account), newest first")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+            }
             LazyVGrid(columns: columns, spacing: 3) {
                 ForEach(model.pictures) { picture in
                     PictureTile(
@@ -112,6 +138,7 @@ struct PickerView: View {
                     .foregroundStyle(.secondary)
                     .padding()
             }
+            if model.profile != nil { profileFooter }
             if let page = model.found?.page, let site = Site(link: page), model.signedIn.contains(site) {
                 Button("Signed in to \(site.name) · Sign Out") { model.signOut(of: site) }
                     .font(.footnote)
@@ -122,6 +149,32 @@ struct PickerView: View {
         .safeAreaInset(edge: .bottom) { saveBar }
     }
 
+    /// Load More, and what keeps more from coming.
+    private var profileFooter: some View {
+        VStack(spacing: 12) {
+            if let problem = model.moreProblem {
+                Text(problem).foregroundStyle(.red)
+            }
+            if model.isLoadingMore {
+                ProgressView("Loading older posts…")
+            } else if model.canLoadMore {
+                Button("Load More") { model.loadMore() }
+                    .buttonStyle(.bordered)
+                    .disabled(model.isSaving)
+                    .accessibilityIdentifier("load-more")
+            }
+            if let site = model.signInForMore {
+                Button("Sign In to \(site.name)") { signingIn = site }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isSaving)
+                    .accessibilityIdentifier("sign-in")
+            }
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
+        .padding()
+    }
+
     private var saveBar: some View {
         VStack(spacing: 8) {
             if let problem = model.problem {
@@ -130,6 +183,7 @@ struct PickerView: View {
                 Text(failureSummary).font(.footnote).foregroundStyle(.red)
             }
             if !model.qualities.isEmpty { qualityPicker }
+            destinationPicker
             if model.canSaveStraightAway {
                 Toggle("Save posts straight away", isOn: $model.savesStraightAway)
                     .font(.subheadline)
@@ -149,6 +203,38 @@ struct PickerView: View {
         .padding()
         .background(.bar)
     }
+
+    /// Photos or Files, and for Files the folder it goes into.
+    @ViewBuilder private var destinationPicker: some View {
+        HStack {
+            Text("Save to")
+            Spacer()
+            Picker("Save to", selection: $model.destination) {
+                Text("Photos").tag(Destination.photos)
+                Text("Files").tag(Destination.files)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .accessibilityIdentifier("destination")
+        }
+        .font(.subheadline)
+        .disabled(model.isSaving)
+        if model.destination == .files, let folder = model.folderName {
+            HStack {
+                Label(model.found?.account.map { "\(folder) › \($0)" } ?? folder, systemImage: "folder")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("folder")
+                Spacer()
+                Button("Change") { model.changeFolder() }
+                    .accessibilityIdentifier("change-folder")
+            }
+            .font(.subheadline)
+            .disabled(model.isSaving)
+        }
+    }
+
+    private var placeName: String { model.destination == .files ? "Files" : "Photos" }
 
     private var qualityPicker: some View {
         HStack {
@@ -190,11 +276,11 @@ struct PickerView: View {
                 Text("Saving \(min(done + 1, total)) of \(total)")
             }
         case .finished(let saved) where model.failedCount == 0:
-            Label("Saved \(saved) to Photos", systemImage: "checkmark")
+            Label("Saved \(saved) to \(placeName)", systemImage: "checkmark")
         case .finished:
             Text("Try \(model.failedCount) Again")
         default:
-            Text(model.chosen.isEmpty ? "Save" : "Save \(model.chosen.count) to Photos")
+            Text(model.chosen.isEmpty ? "Save" : "Save \(model.chosen.count) to \(placeName)")
         }
     }
 
@@ -209,6 +295,14 @@ struct PickerView: View {
 
 private extension Color {
     static let scoop = Color("AccentColor")
+}
+
+/// Puts a web view that already exists into the view hierarchy.
+private struct HiddenPage: UIViewRepresentable {
+    let webView: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 
 private struct PictureTile: View {

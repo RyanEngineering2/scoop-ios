@@ -6,7 +6,12 @@ import UIKit
 actor Thumbnails {
     static let shared = Thumbnails()
 
-    private let cache = NSCache<NSURL, UIImage>()
+    /// A profile can show hundreds, so only the last 40 MB or so stay.
+    private let cache: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = 40 << 20
+        return cache
+    }()
     private var running = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -20,7 +25,8 @@ actor Thumbnails {
         guard let (file, _) = try? await URLSession.shared.download(for: request) else { return nil }
         defer { try? FileManager.default.removeItem(at: file) }
         guard let image = Self.shrink(file) else { return nil }
-        cache.setObject(image, forKey: url as NSURL)
+        let bytes = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
+        cache.setObject(image, forKey: url as NSURL, cost: bytes)
         return image
     }
 
@@ -29,7 +35,7 @@ actor Thumbnails {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 480,
+            kCGImageSourceThumbnailMaxPixelSize: 400,
         ] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }

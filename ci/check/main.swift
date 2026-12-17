@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 var failures = 0
 
@@ -70,6 +71,8 @@ check("fallbacks", two.pictures[0].candidates.dropFirst().map(\.absoluteString),
 check("size and title", "\(two.pictures[0].pixelWidth!)x\(two.pictures[0].pixelHeight!) \(two.title)", "4096x2304 A (@a)")
 check("no note", two.note, nil)
 check("may be saved straight away", two.isOnePost, true)
+check("named after the post in Files", two.pictures.map(\.fileName), ["1_1", "1_2"])
+check("...in the account's folder", two.account, "@a")
 
 let mixed = try XPost.pictures(from: answer(media: "[\(photo("AA")),\(video)]"), page: page)
 check("photo and video", mixed.pictures.map { $0.video == nil }, [true, false])
@@ -196,6 +199,67 @@ check("cookie for another site", [cookie(".x.com").validFor(ajax), cookie(".notp
 check("expired cookie", cookie(".pixiv.net", expires: Date(timeIntervalSinceNow: -60)).validFor(ajax), false)
 check("cookie for another path", cookie(".pixiv.net", path: "/novel").validFor(ajax), false)
 
+// MARK: Profiles
+
+func handle(_ link: String) -> String? { XPost.profileHandle(in: URL(string: link)!) }
+check("X profile links", [
+    handle("https://x.com/NASA"), handle("https://x.com/NASA/media"), handle("https://twitter.com/a_b1?s=21&t=x"),
+    handle("https://mobile.twitter.com/NASA/with_replies"),
+], ["NASA", "NASA", "a_b1", "NASA"])
+check("not X profile links", [
+    handle("https://x.com/home"), handle("https://x.com/NASA/status/1"), handle("https://x.com/i/status/1"),
+    handle("https://x.com/search?q=cats"), handle("https://x.com/"), handle("https://x.com/NASA/likes"),
+    handle("https://x.com/name_that_is_far_too_long"), handle("https://notx.com/NASA"),
+], [String?](repeating: nil, count: 8))
+
+let profilePost = try JSONSerialization.jsonObject(with: website) as! [String: Any]
+let ownPictures = XPost.ownPictures(fromWebsite: profilePost)
+check("a profile's post: its own pictures and videos, not the quote's",
+      ownPictures.map { "\($0.id) \($0.account ?? "-") \($0.pictures.compactMap(\.fileName))" }, #"1 @a ["1_1", "1_2"]"#)
+check("a profile's post without pictures", XPost.ownPictures(fromWebsite: ["__typename": "Tweet", "rest_id": "5"]) == nil, true)
+
+func artist(_ link: String) -> String? { PixivWork.artistID(in: URL(string: link)!) }
+check("pixiv artist links", [
+    artist("https://www.pixiv.net/en/users/34037353"), artist("https://www.pixiv.net/users/5/illustrations"),
+    artist("https://www.pixiv.net/member.php?id=6"), artist("https://www.pixiv.net/member_illust.php?id=7"),
+], ["34037353", "5", "6", "7"])
+check("not pixiv artist links", [
+    artist("https://www.pixiv.net/artworks/5"), artist("https://www.pixiv.net/member_illust.php?mode=medium&illust_id=6"),
+    artist("https://www.pixiv.net/users/"), artist("https://x.com/users/5"),
+], [String?](repeating: nil, count: 4))
+let artistWorks = try PixivWork.workIDs(fromProfile: Data(#"""
+{"error":false,"body":{"illusts":{"9":null,"100":null,"20":null},"manga":{"55":null},"novels":[]}}
+"""#.utf8))
+check("an artist's works, newest first", artistWorks, ["100", "55", "20", "9"])
+let noManga = try PixivWork.workIDs(fromProfile: Data(#"{"error":false,"body":{"illusts":{"3":null},"manga":[]}}"#.utf8))
+check("...with no manga", noManga, ["3"])
+check("...or no artist", error { _ = try PixivWork.workIDs(fromProfile: Data(#"{"error":true,"message":"","body":[]}"#.utf8)) },
+      "noArtist")
+
+// MARK: Files
+
+check("safe names", [
+    FilesFolder.safeName("a/b:c"), FilesFolder.safeName("..hidden"), FilesFolder.safeName("  "),
+    FilesFolder.safeName("花月 (pixiv)"),
+], ["a-b-c", "hidden", "Scoop", "花月 (pixiv)"])
+let shelf = FileManager.default.temporaryDirectory.appending(path: "scoop-check-\(UUID().uuidString)")
+func download(_ text: String) throws -> PictureSaver.Download {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".jpg")
+    try Data(text.utf8).write(to: file)
+    return PictureSaver.Download(file: file, type: .jpeg, width: 1, height: 1, name: "orig.jpg")
+}
+let shelfFolder = OpenFolder(url: shelf)
+let firstSaved = try shelfFolder.add(download("one"), account: "@a", name: "1_1")
+let savedAgain = try shelfFolder.add(download("one"), account: "@a", name: "1_1")
+try shelfFolder.add(download("two!"), account: "@a", name: "1_1")
+let unnamed = try shelfFolder.add(download("three"), account: nil, name: nil)
+check("saved into the account's folder", firstSaved.path.hasSuffix("/@a/1_1.jpg"), true)
+check("the same file isn't saved twice, another one is",
+      try FileManager.default.contentsOfDirectory(atPath: shelf.appending(path: "@a").path).sorted(), ["1_1 2.jpg", "1_1.jpg"])
+check("...and is where the first one went", savedAgain.lastPathComponent, "1_1.jpg")
+check("no name of its own: the site's, outside any account's folder", unnamed.lastPathComponent, "orig.jpg")
+try? FileManager.default.removeItem(at: shelf)
+
 // MARK: What collect.js sends
 
 let collected = FoundPictures(collected: [
@@ -223,6 +287,9 @@ if CommandLine.arguments.contains("--live") {
     check("live post", live.pictures.count, 4)
     let liveWork = try await PixivWork.lookUp(id: "152819011")
     check("live pixiv work", liveWork.pictures.count, 4)
+    check("live pixiv work's artist, for the folder", liveWork.account?.hasSuffix(" (pixiv)"), true)
+    let liveArtist = try await PixivWork.works(ofArtist: "34037353", cookies: [])
+    check("live pixiv artist: works and name", [liveArtist.ids.count >= 40, liveArtist.name != nil], [true, true])
 
     // The whole way for a video, except adding it to Photos.
     let videoLink = URL(string: "https://x.com/i/status/1577855540407197696")!

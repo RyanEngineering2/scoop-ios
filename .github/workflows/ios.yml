@@ -143,6 +143,14 @@ jobs:
           find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM" -type f -iname "*.mp4" \
             -newer project.yml -exec stat -f "video: %z bytes %N" {} + || true
 
+      # What was saved to Files: the tests use the app's own folder.
+      - name: List what is in Files
+        if: always()
+        run: |
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/Data/Application" \
+            -path "*/Documents/*" -type f -newer project.yml -exec stat -f "file: %z bytes %N" {} + \
+            | sed -E 's|/.*/Documents/| Documents/|' || true
+
       # What iOS wrote down about the Safari extension, for when its answers don't arrive.
       - name: Collect the Safari extension's log
         if: always()

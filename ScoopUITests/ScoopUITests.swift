@@ -18,6 +18,10 @@ final class ScoopUITests: XCTestCase {
     private let missingPost = "https://x.com/i/status/1"
     /// A page with ordinary linked pictures.
     private let gallery = "https://en.wikipedia.org/wiki/Lighthouse"
+    /// A pixiv artist with about 40 works.
+    private let pixivArtist = "https://www.pixiv.net/en/users/34037353"
+    /// An X account whose newest posts have pictures.
+    private let xAccount = "https://x.com/NASA"
 
     private let app = XCUIApplication()
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
@@ -166,7 +170,90 @@ final class ScoopUITests: XCTestCase {
         snapshot("Photos")
     }
 
+    /// A whole pixiv profile, a batch at a time, into Files: the app's own folder, so the CI can
+    /// list what arrived.
+    func test9aPixivProfileToFiles() {
+        let save = open(pixivArtist, arguments: ["-ScoopFilesInDocuments", "YES", "-destination", "files"])
+        let loadMore = app.buttons["load-more"]
+        XCTAssertTrue(loadMore.waitForExistence(timeout: 20), "No Load More")
+        let first = count(in: save.label)
+        XCTAssertGreaterThanOrEqual(first, 24, "The first batch is smaller than 24 works")
+        XCTAssertTrue(app.staticTexts["Posts by 花月 (pixiv), newest first"].exists)
+        sleep(3)  // previews
+        snapshot("pixiv profile")
+        loadMore.tap()
+        let deadline = Date().addingTimeInterval(60)
+        while count(in: save.label) == first && Date() < deadline { sleep(1) }
+        XCTAssertGreaterThan(count(in: save.label), first, "Load More added nothing")
+        snapshot("pixiv profile, more")
+
+        app.buttons["Select None"].tap()
+        let tiles = app.buttons.matching(NSPredicate(format: "label == 'Picture'"))
+        for index in 0..<3 { tiles.element(boundBy: index).tap() }
+        XCTAssertEqual(save.label, "Save 3 to Files")
+        XCTAssertTrue(app.descendants(matching: .any)["folder"].label.hasSuffix("Scoop › 花月 (pixiv)"))
+        snapshot("three picked")
+        save.tap()
+        waitUntilSaved(save)
+    }
+
+    /// The folder picker, the first time Files is chosen.
+    func test9bFolderPicker() {
+        let save = open(work, arguments: ["-destination", "files"])
+        save.tap()
+        sleep(4)
+        snapshot("folder picker")
+        let onPhone = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'On My iPhone'")).firstMatch
+        if !onPhone.waitForExistence(timeout: 5) {
+            // It may open in a folder: the places are one step back.
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(2)
+            snapshot("folder picker, back")
+        }
+        XCTAssertTrue(onPhone.waitForExistence(timeout: 10), "No On My iPhone in the folder picker")
+        onPhone.tap()
+        sleep(2)
+        snapshot("On My iPhone")
+        let scoopFolder = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Scoop'")).firstMatch
+        XCTAssertTrue(scoopFolder.waitForExistence(timeout: 10), "No Scoop folder in On My iPhone")
+        scoopFolder.tap()
+        sleep(2)
+        snapshot("Scoop's folder")
+        app.buttons["Open"].firstMatch.tap()
+        waitUntilSaved(save)
+    }
+
+    /// Without an X account, X shows only a few posts of a profile, and Scoop offers to sign in.
+    func test9cXProfileSignedOut() {
+        let save = open(xAccount)
+        XCTAssertGreaterThanOrEqual(count(in: save.label), 3)
+        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 5), "No sign-in for the rest")
+        XCTAssertFalse(app.buttons["load-more"].exists)
+        sleep(4)  // previews
+        snapshot("X profile, signed out")
+        app.swipeUp()
+        snapshot("X profile, signed out, end")
+    }
+
     // MARK: - Steps
+
+    /// Types a link into the app and waits for the grid.
+    private func open(_ link: String, arguments: [String] = []) -> XCUIElement {
+        app.launchArguments = arguments
+        app.launch()
+        let field = app.textFields["link"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(link + "\n")
+        let save = app.buttons["save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 60), "The grid didn't open")
+        return save
+    }
+
+    /// 12 in "Save 12 to Photos".
+    private func count(in label: String) -> Int {
+        Int(label.split(separator: " ").dropFirst().first ?? "") ?? 0
+    }
 
     /// Types a link to a post into the app and saves everything in it.
     private func save(_ count: Int, from link: String, quality: String? = nil, arguments: [String] = []) {

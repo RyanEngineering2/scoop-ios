@@ -37,7 +37,7 @@ struct HomeView: View {
 
     private var linkSection: some View {
         Section {
-            TextField("Link to a post or page", text: $text)
+            TextField("Link to a post, page or profile", text: $text)
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
@@ -62,7 +62,8 @@ struct HomeView: View {
             if let linkProblem {
                 Text(linkProblem).foregroundStyle(.red)
             } else {
-                Text("Pictures are saved at the largest size the site has. For videos you can pick the quality.")
+                Text("Pictures are saved at the largest size the site has. For videos you can pick the quality. "
+                    + "A link to an X account or pixiv artist lists all their posts.")
             }
         }
     }
@@ -88,6 +89,8 @@ struct HomeView: View {
             step("ellipsis", "Scoop not in the row? Swipe to the end, tap More, then add it.")
             step("bolt", "To skip tapping Save in X and pixiv, turn on Save posts straight away when Scoop opens from the share button.")
             step("person.crop.circle", "Posts marked sensitive or R-18 need an account: Scoop offers to sign in to X or pixiv the first time.")
+            step("person.2", "Share someone's profile to get all their posts, newest first. X profiles need the X sign-in.")
+            step("folder", "To keep them in Files instead of Photos, pick Files above the Save button. Each account gets a folder of its own.")
         }
     }
 

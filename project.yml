@@ -54,6 +54,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: Scoop
             CFBundleURLSchemes: [scoop]
+        # Shows Scoop's own folder in the Files app (On My iPhone › Scoop), an easy place to save to.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSPhotoLibraryAddUsageDescription: &photos Scoop adds the pictures and videos you pick to Photos. It can't see the photos you already have.
         ITSAppUsesNonExemptEncryption: false
     settings:

@@ -17,6 +17,13 @@ final class XPage: NSObject, WKNavigationDelegate {
     }
 
     override init() {
+        webView = Self.makeWebView()
+        super.init()
+        webView.navigationDelegate = self
+    }
+
+    /// A web view for X's website, with its own empty store and xpage.js in every page.
+    static func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = .all
@@ -27,9 +34,7 @@ final class XPage: NSObject, WKNavigationDelegate {
             configuration.userContentController.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
-        super.init()
-        webView.navigationDelegate = self
+        return WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
     }
 
     private func read(id: String, page: URL, cookies: [HTTPCookie]) async throws -> FoundPictures {

@@ -72,6 +72,7 @@ enum XPost {
             media: post.mediaDetails ?? [],
             quoted: post.quoted_tweet?.mediaDetails ?? [],
             user: post.user,
+            id: id(in: page),
             page: page
         )
     }
@@ -85,12 +86,22 @@ enum XPost {
             media: websiteMedia(of: post),
             quoted: websiteQuote(in: post).map(websiteMedia) ?? [],
             user: websiteUser(of: post),
+            id: id,
             page: page
         )
     }
 
-    private static func found(media: [Media], quoted: [Media], user: User?, page: URL) throws -> FoundPictures {
-        let own = media.compactMap { $0.picture(selected: true) }
+    /// One post from someone's profile, as X's website got it: its own pictures and videos, not
+    /// those of a post it quotes. Nil if it isn't a post or has none.
+    static func ownPictures(fromWebsite post: [String: Any]) -> (id: String, account: String?, pictures: [Picture])? {
+        guard post["__typename"] as? String == "Tweet", let id = post["rest_id"] as? String else { return nil }
+        let pictures = Self.own(websiteMedia(of: post), id: id)
+        guard !pictures.isEmpty else { return nil }
+        return (id, websiteUser(of: post).map { "@\($0.screen_name)" }, pictures)
+    }
+
+    private static func found(media: [Media], quoted: [Media], user: User?, id: String?, page: URL) throws -> FoundPictures {
+        let own = Self.own(media, id: id)
         // What's in the post it quotes is offered too, but only ticked when that's all there is.
         let theirs = quoted.compactMap { $0.picture(selected: own.isEmpty) }
         let left = media.count - own.count
@@ -103,9 +114,41 @@ enum XPost {
             pictures: all,
             note: left > 0 ? "X doesn't hand out one of this post's videos." : nil,
             isOnePost: true,
-            leftOut: left
+            leftOut: left,
+            account: user.map { "@\($0.screen_name)" }
         )
     }
+
+    /// The post's own pictures and videos, named after the post in Files: 123_1, 123_2…
+    private static func own(_ media: [Media], id: String?) -> [Picture] {
+        media.enumerated().compactMap { index, item in
+            var picture = item.picture(selected: true)
+            picture?.fileName = id.map { "\($0)_\(index + 1)" }
+            return picture
+        }
+    }
+
+    /// The account's name if this is a link to someone's profile, e.g. https://x.com/NASA or
+    /// https://x.com/NASA/media, and not to a post or one of X's own pages.
+    static func profileHandle(in url: URL) -> String? {
+        guard let host = url.host?.lowercased(),
+              ["x.com", "twitter.com"].contains(where: { host == $0 || host == "www." + $0 || host == "mobile." + $0 })
+        else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard let handle = parts.first, parts.count <= 2 else { return nil }
+        if parts.count == 2, !profileTabs.contains(parts[1].lowercased()) { return nil }
+        let isName = handle.count <= 15 && handle.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        guard isName, !xPages.contains(handle.lowercased()) else { return nil }
+        return handle
+    }
+
+    private static let profileTabs: Set = ["media", "with_replies", "highlights", "articles", "reposts", "photo", "header_photo"]
+    /// X's own pages, which look like profiles.
+    private static let xPages: Set = [
+        "home", "explore", "i", "search", "settings", "notifications", "messages", "compose", "hashtag", "login",
+        "logout", "signup", "tos", "privacy", "intent", "share", "jobs", "download", "about", "account", "lists",
+        "bookmarks", "communities", "premium", "jf", "grok", "topics", "following", "followers", "who_to_follow",
+    ]
 
     // MARK: - X's website
 

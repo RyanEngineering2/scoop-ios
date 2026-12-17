@@ -302,6 +302,7 @@
     .message:empty { display: none; }
     .message.bad { color: var(--bad); }
     .message a { color: var(--accent); }
+    .files { display: block; text-align: center; font-size: 14px; color: var(--accent); padding-top: 12px; text-decoration: none; }
     .save { width: 100%; min-height: 50px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 600; font-size: 17px; }
     .save:disabled { opacity: .5; }
   `;
@@ -365,7 +366,10 @@
     const qualities = make("select");
     quality.append(qualities);
     const save = make("button", "save");
-    bottom.append(message, quality, save);
+    // Safari's part of Scoop can only add to Photos; the app can save to Files.
+    const files = make("a", "files", "Save to Files in the Scoop app");
+    files.href = `scoop://open?link=${encodeURIComponent(location.href)}`;
+    bottom.append(message, quality, save, files);
     card.append(top, scopes, grid, bottom);
     backdrop.append(card);
     root.append(backdrop);
@@ -599,6 +603,7 @@
       say("Nothing to save was found on this page.");
     }
     const link = held && ScoopFinder.postLink(held.element);
+    if (link) files.href = `scoop://open?link=${encodeURIComponent(link)}`;
     // On X, only a post with a video needs it.
     if (link && (link.includes("pixiv.net") || ScoopFinder.hasVideo(post || document))) lookUp(link);
     findFileSizes();

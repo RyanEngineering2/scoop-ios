@@ -3,7 +3,9 @@
 // It runs inside X's page, not in an extension's separate world: in Safari (see manifest.json)
 // and in the web view nobody sees in XPage.swift.
 //
-//   window.scoopXPage.get(id)  the post as X sent it, as JSON text, or null
+//   window.scoopXPage.get(id)      the post as X sent it, as JSON text, or null
+//   window.scoopXPage.take(name)   the posts by @name with pictures or videos that arrived since the
+//                                  last time, newest first, as JSON text: for reading a whole profile
 //
 // In Safari, content.js asks with a "scoop-x-ask" event on document, whose detail is the post's ID.
 // The answer is a "scoop-x-post" event whose detail is { id, post } as JSON text.
@@ -17,6 +19,15 @@
   const posts = new Map();  // ID -> the post as X sent it
 
   const mediaCount = (post) => (post.media_entities2 || post.legacy?.extended_entities?.media || []).length;
+  const taken = new Set();  // IDs already handed on by take()
+
+  function authorOf(post) {
+    const user = post.core?.user_results?.result;
+    return user?.core?.screen_name ?? user?.legacy?.screen_name ?? "";
+  }
+
+  // Posts' IDs grow with time, but are too large for numbers.
+  const newerFirst = (a, b) => b.rest_id.length - a.rest_id.length || (b.rest_id > a.rest_id ? 1 : -1);
 
   function keep(id, post) {
     const known = posts.get(id);
@@ -135,6 +146,14 @@
     get(id) {
       const post = posts.get(String(id));
       return post ? JSON.stringify(post) : null;
+    },
+    take(name) {
+      const wanted = String(name).toLowerCase();
+      const fresh = [...posts.values()].filter((post) =>
+        post.__typename === "Tweet" && !taken.has(post.rest_id) && mediaCount(post) > 0 &&
+        authorOf(post).toLowerCase() === wanted);
+      for (const post of fresh) taken.add(post.rest_id);
+      return JSON.stringify(fresh.sort(newerFirst));
     },
   };
 

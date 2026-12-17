@@ -14,6 +14,9 @@ struct Picture: Identifiable, Hashable {
     var startsSelected = true
     /// Only set for a video.
     var video: Video?
+    /// What to call the file in Files, without its ending, e.g. "1065692031626829824_1" for a post's
+    /// first picture. Nil keeps the name in the site's address.
+    var fileName: String?
 
     var id: URL { candidates[0] }
 }
@@ -79,6 +82,8 @@ struct FoundPictures {
     var isOnePost = false
     /// How many of the post's own pictures and videos the site didn't hand out.
     var leftOut = 0
+    /// Who posted it, as the folder Files saves into is called: "@NASA", "花月 (pixiv)".
+    var account: String?
 }
 
 extension Picture {

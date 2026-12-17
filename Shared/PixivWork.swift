@@ -8,9 +8,12 @@ enum PixivWork {
         /// Even with the person's sign-in.
         case stillUnavailable
         case server(Int)
+        case noArtist
 
         var errorDescription: String? {
             switch self {
+            case .noArtist:
+                "pixiv has no artist at this link, or doesn't show them."
             case .unavailable:
                 "pixiv only shows this work to people who are signed in: it may be R-18 or for signed-in "
                     + "users only. Or it was deleted."
@@ -38,8 +41,29 @@ enum PixivWork {
     }
 
     /// - Parameter cookies: the person's pixiv sign-in, if they signed in to pixiv in Scoop.
-    static func lookUp(id: String, cookies: [HTTPCookie] = []) async throws -> FoundPictures {
-        let address = URL(string: "https://www.pixiv.net/ajax/illust/\(id)/pages")!
+    /// - Parameter withArtist: also ask who made it, for the folder in Files. A profile already knows.
+    static func lookUp(id: String, cookies: [HTTPCookie] = [], withArtist: Bool = true) async throws -> FoundPictures {
+        async let artist: String? = withArtist ? artistName(ofWork: id, cookies: cookies) : nil
+        let (data, status) = try await ask("https://www.pixiv.net/ajax/illust/\(id)/pages", cookies: cookies)
+        // When pixiv refuses a work, it answers in the usual form but with no pages.
+        // Anything else that isn't a 200 is a fault, or something in between blocking the way.
+        guard status == 200 || (status < 500 && isAnswer(data)) else { throw LookupError.server(status) }
+        var found: FoundPictures
+        do {
+            found = try pictures(from: data, id: id)
+        } catch LookupError.unavailable where !cookies.isEmpty {
+            throw LookupError.stillUnavailable
+        }
+        if let name = await artist { found.account = folderName(for: name) }
+        return found
+    }
+
+    /// The folder Files saves an artist's works into.
+    static func folderName(for artist: String) -> String { "\(artist) (pixiv)" }
+
+    /// Asks pixiv's website for something, the way the website itself does.
+    private static func ask(_ address: String, cookies: [HTTPCookie]) async throws -> (Data, Int) {
+        let address = URL(string: address)!
         var request = URLRequest(url: address, timeoutInterval: 15)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
@@ -50,15 +74,66 @@ enum PixivWork {
             request.setValue(HTTPCookie.requestHeaderFields(with: sent)["Cookie"], forHTTPHeaderField: "Cookie")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        // When pixiv refuses a work, it answers in the usual form but with no pages.
-        // Anything else that isn't a 200 is a fault, or something in between blocking the way.
-        guard status == 200 || (status < 500 && isAnswer(data)) else { throw LookupError.server(status) }
-        do {
-            return try pictures(from: data, id: id)
-        } catch LookupError.unavailable where !sent.isEmpty {
-            throw LookupError.stillUnavailable
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    private static func artistName(ofWork id: String, cookies: [HTTPCookie]) async -> String? {
+        guard let (data, _) = try? await ask("https://www.pixiv.net/ajax/illust/\(id)", cookies: cookies) else { return nil }
+        return body(of: data)?["userName"] as? String
+    }
+
+    // MARK: - An artist's profile
+
+    /// The artist's number if this is a link to their profile, e.g. https://www.pixiv.net/en/users/123,
+    /// https://www.pixiv.net/users/123/illustrations or the older member.php?id=123.
+    static func artistID(in url: URL) -> String? {
+        guard let host = url.host?.lowercased(),
+              ["pixiv.net", "www.pixiv.net", "touch.pixiv.net"].contains(host) else { return nil }
+        let parts = url.pathComponents
+        var id = parts.firstIndex(of: "users").flatMap { parts.dropFirst($0 + 1).first }
+        if ["member.php", "member_illust.php"].contains(parts.last ?? "") {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            // member_illust.php with an illust_id is a work, not a profile.
+            if !items.contains(where: { $0.name == "illust_id" }) { id = items.first { $0.name == "id" }?.value }
         }
+        guard let id, !id.isEmpty, id.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return id
+    }
+
+    /// Every illustration and manga of an artist, newest first, and their name.
+    static func works(ofArtist id: String, cookies: [HTTPCookie]) async throws -> (ids: [String], name: String?) {
+        async let name = artistName(id: id, cookies: cookies)
+        let (data, status) = try await ask("https://www.pixiv.net/ajax/user/\(id)/profile/all", cookies: cookies)
+        guard status == 200 || (status < 500 && isAnswerOrRefusal(data)) else { throw LookupError.server(status) }
+        let ids = try workIDs(fromProfile: data)
+        return (ids, await name)
+    }
+
+    private static func artistName(id: String, cookies: [HTTPCookie]) async -> String? {
+        guard let (data, _) = try? await ask("https://www.pixiv.net/ajax/user/\(id)", cookies: cookies) else { return nil }
+        return body(of: data)?["name"] as? String
+    }
+
+    /// Reads ajax/user/ID/profile/all. Works are listed by number, as an object, or as an empty
+    /// list when there are none.
+    static func workIDs(fromProfile data: Data) throws -> [String] {
+        guard let body = body(of: data) else { throw LookupError.noArtist }
+        let ids = ["illusts", "manga"].flatMap { (body[$0] as? [String: Any])?.keys.map { $0 } ?? [] }
+        return Set(ids)
+            .filter { !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0 > $1 }
+    }
+
+    /// The "body" of one of pixiv's answers, unless it's an error.
+    private static func body(of data: Data) -> [String: Any]? {
+        guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              answer["error"] as? Bool != true else { return nil }
+        return answer["body"] as? [String: Any]
+    }
+
+    /// pixiv's own answer, which says whether it's an error, and not something in between.
+    private static func isAnswerOrRefusal(_ data: Data) -> Bool {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] is Bool
     }
 
     static func pictures(from data: Data, id: String) throws -> FoundPictures {

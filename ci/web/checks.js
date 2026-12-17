@@ -150,6 +150,8 @@ window.checks = (async () => {
   sheet().querySelector(".save").click();
   await wait(200);
   check("No Photos access: link to the app", sheet().querySelector(".message a").getAttribute("href"), "scoop://photos");
+  check("Offers Files in the app, for this page", sheet().querySelector("a.files").getAttribute("href"),
+    `scoop://open?link=${encodeURIComponent(location.href)}`);
   sheet().querySelector(".top button").click();
   check("Cancel closes", sheet() ?? null, null);
 
@@ -283,6 +285,13 @@ window.checks = (async () => {
   document.dispatchEvent(new CustomEvent("scoop-x-ask", { detail: "90" }));
   document.removeEventListener("scoop-x-post", hear);
   check("Answers content.js", [toldContent?.id, JSON.parse(toldContent?.post ?? "null")?.rest_id], ["90", "90"]);
+  await fetch("/ci/web/graphql/UserMedia.json");
+  await wait(50);
+  const taken = (name) => JSON.parse(scoopXPage.take(name)).map((post) => post.rest_id);
+  check("A profile's posts with pictures, newest first, any capitals", taken("pics"), ["1003", "101"]);
+  check("...each handed on once", taken("Pics"), []);
+  check("...someone else's are theirs", taken("other"), ["102"]);
+  check("...and an older answer's post by the same account", taken("b"), ["88"]);
 
   // As on X, where only the app part can tell where the video is.
   const realLink = ScoopFinder.postLink;
