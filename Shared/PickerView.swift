@@ -75,9 +75,14 @@ struct PickerView: View {
 
     private var title: String {
         let count = model.pictures.count
-        let videos = model.pictures.filter { $0.video != nil }.count
-        let kind = videos == 0 ? "Picture" : videos == count ? "Video" : "Item"
+        let kinds = Set(model.pictures.map { Self.kind(of: $0) })
+        let kind = kinds.count == 1 ? kinds.first ?? "Item" : "Item"
         return count == 0 ? "Scoop" : "\(count) \(kind)\(count == 1 ? "" : "s")"
+    }
+
+    /// What the title calls one tile: all of one kind gives "3 GIFs", a mix gives "3 Items".
+    private static func kind(of picture: Picture) -> String {
+        picture.animation != nil ? "GIF" : picture.video != nil ? "Video" : "Picture"
     }
 
     @ViewBuilder private var content: some View {

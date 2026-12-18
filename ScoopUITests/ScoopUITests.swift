@@ -250,6 +250,7 @@ final class ScoopUITests: XCTestCase {
     func test9dAnimationAsGIFToFiles() {
         let save = open(animation, arguments: ["-ScoopFilesInDocuments", "YES", "-destination", "files"])
         XCTAssertTrue(app.buttons["GIF"].waitForExistence(timeout: 5), "No GIF tile")
+        XCTAssertTrue(app.navigationBars["1 GIF"].exists, "The title doesn't say 1 GIF")
         let perAccount = app.switches["per-account"]
         XCTAssertTrue(perAccount.exists, "No switch for a folder per account")
         // The switch itself is at the row's end; a tap in the middle can miss it.
